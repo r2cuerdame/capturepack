@@ -90,5 +90,54 @@ check(
   body(editor, 'function buildObjectIndexes(').includes('buildObjectIndex(d.index, frame)'),
 )
 
+const i18n = source('src/shared/i18n.ts')
+const editorHtml = source('src/renderer/editor/editor.html')
+
+function localeTutorialClickBody(code) {
+  const startPattern = new RegExp(`^const ${code}\\b`, 'm')
+  const startMatch = startPattern.exec(i18n)
+  if (!startMatch) return ''
+  const after = i18n.slice(startMatch.index + startMatch[0].length)
+  const endMatch = /\n(?:const [A-Z]{2}\b|export const DICT\b)/.exec(after)
+  const block = endMatch ? after.slice(0, endMatch.index) : after
+  const entry = /'editor\.tutorialClickBody'\s*:\s*'((?:\\.|[^'\\])*)'/.exec(block)
+  return entry ? entry[1] : ''
+}
+
+const tutorialCopyContracts = [
+  { code: 'EN', stale: /\bfollows\b/i, still: /\bscreenshot\b/i, video: /\bvideo\b/i },
+  { code: 'KO', stale: /따라갑니다|따라가/, still: /스크린샷/, video: /영상/ },
+  { code: 'JA', stale: /追いかけ/, still: /スクリーンショット/, video: /動画/ },
+  { code: 'ZH', stale: /跟随/, still: /截图/, video: /视频/ },
+  { code: 'ES', stale: /\blo sigue\b/i, still: /\bcaptura\b/i, video: /\bv[íi]deo\b/i },
+  { code: 'FR', stale: /\ble suit\b/i, still: /\bcapture\b/i, video: /\bvid[ée]o\b/i },
+  { code: 'DE', stale: /\bfolgt ihm\b/i, still: /\bscreenshot\b/i, video: /\bvideo\b/i },
+  { code: 'PT', stale: /\bsegui-lo\b/i, still: /\bcaptura\b/i, video: /\bv[íi]deo\b/i },
+  { code: 'RU', stale: /следует/i, still: /скриншот/i, video: /видео/i },
+]
+
+console.log('\nTUTORIAL COPY MATCHES VIDEO/STILL REALITY')
+const enTutorialClickBody = localeTutorialClickBody('EN')
+const htmlTutorialMatch = /<span\s+data-i18n="editor\.tutorialClickBody">([^<]+)<\/span>/.exec(editorHtml)
+const htmlTutorialClickBody = htmlTutorialMatch ? htmlTutorialMatch[1].trim() : ''
+check(
+  'editor.html fallback tutorial click copy matches EN and drops tracking',
+  htmlTutorialClickBody.length > 0 &&
+    htmlTutorialClickBody === enTutorialClickBody &&
+    !/\bfollows\b/i.test(htmlTutorialClickBody) &&
+    /\bscreenshot\b/i.test(htmlTutorialClickBody) &&
+    /\bvideo\b/i.test(htmlTutorialClickBody),
+  htmlTutorialClickBody || 'missing data-i18n="editor.tutorialClickBody" span in editor.html',
+)
+
+for (const { code, stale, still, video } of tutorialCopyContracts) {
+  const text = localeTutorialClickBody(code)
+  check(
+    `i18n ${code} tutorialClickBody distinguishes screenshot from video without tracking`,
+    text.length > 0 && !stale.test(text) && still.test(text) && video.test(text),
+    text || `missing editor.tutorialClickBody in ${code}`,
+  )
+}
+
 console.log(failed === 0 ? '\nvideo-no-picking: OK' : `\nvideo-no-picking: ${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)
