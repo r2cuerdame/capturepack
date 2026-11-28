@@ -1,20 +1,4 @@
-// PICKING IS A STILL-IMAGE FEATURE. A VIDEO GETS BOXES YOU DRAW.
-//
-// Decided 2026-08-01 by the owner: "영상은 셀렉션 안되고 이미지는 셀렉션 되야지". Not
-// because picking in a video was hard, but because it was only ever HALF true.
-// Window-level picking answers at any frame — lane S samples geometry ~100 times
-// a second. Control-level picking cannot: lane A paces itself to a 3% duty and
-// skips Chromium windows, because one walk of them costs 326 ms against 13.9 ms
-// for the whole rest of the desktop. So inside a browser — inside most of what
-// anyone captures — a scrubbed frame offered the window and never the thing in
-// it, while the same click at the capture instant offered both. A feature that
-// works on the frame you captured and not the frame beside it teaches nobody
-// anything except not to trust it.
-//
-// This is a source contract because the rule lives in the editor's renderer
-// module, which cannot be imported without a DOM. It pins the one gate and every
-// consumer that must route through it, so the decision cannot be undone by
-// accident — only on purpose, by editing this file too.
+// Owner decision 2026-08-01 (#119): video has no object picking, only drawn boxes.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -71,9 +55,6 @@ check(
 )
 
 console.log('\nWHAT A VIDEO KEEPS')
-// The decision removes selection, NOT the video's own annotations, and NOT the
-// recorded evidence: lane A still files control geometry into the pack's
-// windows-context timeline, because the owner asked for that record explicitly.
 check(
   'manual boxes are untouched — right-drag still draws one',
   editor.includes("t('editor.keyRightDrag'), t('editor.helpNewBox')"),
