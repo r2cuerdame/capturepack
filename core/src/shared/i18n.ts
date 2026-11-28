@@ -886,7 +886,8 @@ const KO: Record<I18nKey, string> = {
   'settings.chkPicks': '요소 선택 {picks}건 수신, {rejected}건 거부',
   'editor.tutorialTitle': '도구 없이, 동작 세 가지',
   'editor.tutorialClickTitle': '좌클릭',
-  'editor.tutorialClickBody': '포인터 아래의 창이나 컨트롤을 선택합니다. 상자는 그것을 따라갑니다.',
+  'editor.tutorialClickBody':
+    '스크린샷에서는 포인터 아래의 실제 창이나 컨트롤을 선택합니다. 영상에서는 이미 그린 상자를 선택합니다.',
   'editor.tutorialDragTitle': '우클릭 드래그',
   'editor.tutorialDragBody': '어디에나 상자를 그립니다. 놓는 순간 설명 입력칸이 열립니다.',
   'editor.tutorialWheelTitle': '휠',
@@ -1482,7 +1483,8 @@ const JA: Record<I18nKey, string> = {
   'settings.chkPicks': '要素の選択 {picks} 件を受信、{rejected} 件を拒否',
   'editor.tutorialTitle': 'ツールなし、3つの操作だけ',
   'editor.tutorialClickTitle': '左クリック',
-  'editor.tutorialClickBody': 'ポインタの下のウィンドウやコントロールを選択します。ボックスはそれを追いかけます。',
+  'editor.tutorialClickBody':
+    'スクリーンショットではポインタの下の実際のウィンドウやコントロールを選択します。動画ではすでに描いたボックスを選択します。',
   'editor.tutorialDragTitle': '右ドラッグ',
   'editor.tutorialDragBody': 'どこにでもボックスを描けます。離すと説明の入力欄が開きます。',
   'editor.tutorialWheelTitle': 'ホイール',
@@ -2072,7 +2074,8 @@ const ZH: Record<I18nKey, string> = {
   'settings.chkPicks': '收到 {picks} 次元素选择，拒绝 {rejected} 次',
   'editor.tutorialTitle': '没有工具栏，只有三个操作',
   'editor.tutorialClickTitle': '左键点击',
-  'editor.tutorialClickBody': '选中指针下方的窗口或控件，标注框会跟随它。',
+  'editor.tutorialClickBody':
+    '在截图中，选中指针下方的实际窗口或控件；在视频中，选中已绘制的框。',
   'editor.tutorialDragTitle': '右键拖动',
   'editor.tutorialDragBody': '在任意位置画一个框。松开时会打开描述输入框。',
   'editor.tutorialWheelTitle': '滚轮',
@@ -2668,7 +2671,8 @@ const ES: Record<I18nKey, string> = {
   'settings.chkPicks': '{picks} selección(es) de elemento recibidas, {rejected} rechazadas',
   'editor.tutorialTitle': 'Tres gestos, sin barra de herramientas',
   'editor.tutorialClickTitle': 'Clic izquierdo',
-  'editor.tutorialClickBody': 'Selecciona la ventana o el control bajo el puntero. El recuadro lo sigue.',
+  'editor.tutorialClickBody':
+    'En una captura de pantalla, selecciona la ventana o el control real bajo el puntero. En un vídeo, selecciona un recuadro que ya hayas dibujado.',
   'editor.tutorialDragTitle': 'Arrastrar con el botón derecho',
   'editor.tutorialDragBody': 'Dibuja un recuadro donde quieras. Al soltar se abre el campo de descripción.',
   'editor.tutorialWheelTitle': 'Rueda',
@@ -3267,7 +3271,8 @@ const FR: Record<I18nKey, string> = {
   'settings.chkPicks': '{picks} sélection(s) d’élément reçue(s), {rejected} refusée(s)',
   'editor.tutorialTitle': 'Trois gestes, aucune barre d’outils',
   'editor.tutorialClickTitle': 'Clic gauche',
-  'editor.tutorialClickBody': 'Sélectionne la fenêtre ou le contrôle sous le pointeur. Le cadre le suit.',
+  'editor.tutorialClickBody':
+    'Dans une capture d’écran, sélectionne la fenêtre ou le contrôle réel sous le pointeur. Dans une vidéo, sélectionne un cadre que vous avez déjà dessiné.',
   'editor.tutorialDragTitle': 'Glisser avec le bouton droit',
   'editor.tutorialDragBody': 'Dessinez un cadre n’importe où. Le champ de description s’ouvre au relâchement.',
   'editor.tutorialWheelTitle': 'Molette',
@@ -3869,7 +3874,8 @@ const DE: Record<I18nKey, string> = {
   'settings.chkPicks': '{picks} Elementauswahl(en) empfangen, {rejected} abgelehnt',
   'editor.tutorialTitle': 'Drei Gesten, keine Werkzeugleiste',
   'editor.tutorialClickTitle': 'Linksklick',
-  'editor.tutorialClickBody': 'Wählt das Fenster oder Steuerelement unter dem Zeiger. Der Rahmen folgt ihm.',
+  'editor.tutorialClickBody':
+    'Wählt in einem Screenshot das tatsächliche Fenster oder Steuerelement unter dem Zeiger. Wählt in einem Video einen bereits gezeichneten Rahmen.',
   'editor.tutorialDragTitle': 'Rechts ziehen',
   'editor.tutorialDragBody': 'Zeichnen Sie überall einen Rahmen. Beim Loslassen öffnet sich das Beschreibungsfeld.',
   'editor.tutorialWheelTitle': 'Mausrad',
@@ -4472,7 +4478,8 @@ const PT: Record<I18nKey, string> = {
   'settings.chkPicks': '{picks} seleção(ões) de elemento recebidas, {rejected} recusadas',
   'editor.tutorialTitle': 'Três gestos, sem barra de ferramentas',
   'editor.tutorialClickTitle': 'Clique esquerdo',
-  'editor.tutorialClickBody': 'Seleciona a janela ou o controlo sob o ponteiro. A caixa passa a segui-lo.',
+  'editor.tutorialClickBody':
+    'Numa captura de tela, seleciona a janela ou o controlo real sob o ponteiro. Num vídeo, seleciona uma caixa que já desenhou.',
   'editor.tutorialDragTitle': 'Arrastar com o botão direito',
   'editor.tutorialDragBody': 'Desenhe uma caixa em qualquer sítio. O campo de descrição abre ao soltar.',
   'editor.tutorialWheelTitle': 'Roda',
@@ -5069,7 +5076,8 @@ const RU: Record<I18nKey, string> = {
   'settings.chkPicks': 'Получено выборов элементов: {picks}, отклонено: {rejected}',
   'editor.tutorialTitle': 'Три жеста, без панели инструментов',
   'editor.tutorialClickTitle': 'Левый клик',
-  'editor.tutorialClickBody': 'Выбирает окно или элемент под курсором. Рамка следует за ним.',
+  'editor.tutorialClickBody':
+    'На скриншоте выбирает реальное окно или элемент под курсором. В видео выбирает уже нарисованную рамку.',
   'editor.tutorialDragTitle': 'Перетаскивание правой кнопкой',
   'editor.tutorialDragBody': 'Нарисуйте рамку где угодно. При отпускании откроется поле описания.',
   'editor.tutorialWheelTitle': 'Колесо',
