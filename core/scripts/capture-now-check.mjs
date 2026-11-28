@@ -49,12 +49,9 @@ function harness(initialStatus = 'starting') {
   }
 }
 
-// Execute the actual launch branch without booting Electron. Keep the real
-// recorder policy and readiness scheduler; substitute only the desktop/state
-// boundary and timers so a permanently stopped display is deterministic.
 const main = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8')
 const launchStart = main.indexOf('      const captureNow = process.argv.find(')
-const launchEnd = main.indexOf('      // `--save-now[=SECONDS]`', launchStart)
+const launchEnd = main.indexOf('      const saveNow = saveNowRequest(process.argv)', launchStart)
 if (launchStart < 0 || launchEnd < 0) throw new Error('capture-now launch branch not found')
 const launch = new Function(
   'process', 'capture', 'setTimeout', 'getRecorderState', 'onRecorderStateChanged',
@@ -175,9 +172,6 @@ console.log('Unattended capture waits for proven recorder readiness')
   check('recovered recorder produces one capture', run.captures === 1)
 }
 
-// Run 43169244932: the launch countdown expired at 06:37:17.032,
-// before frames were confirmed at 06:37:17.525, yielding only 537 ms.
-// Advance an actual fake clock so startup time cannot count as replay time.
 {
   let now = 0
   let state = { status: 'starting' }
