@@ -163,8 +163,8 @@ npm audit --omit=dev
 ```
 
 The gate discovers every `check:*` script in `core/package.json` — currently
-**107** — and runs them with type checking, the production build and the built
-app's Electron smoke: **110 steps**, or 108 with `--skip-build`. Count it yourself
+**108** — and runs them with type checking, the production build and the built
+app's Electron smoke: **111 steps**, or 109 with `--skip-build`. Count it yourself
 rather than trusting this sentence:
 
 ```powershell
