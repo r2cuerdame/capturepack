@@ -1,16 +1,3 @@
-// History window (GOAL "History"): the entry point for reopening saved
-// CapturePack folders. Single-instance (settingsWindow.ts pattern), dark,
-// resizable 900x640 min 720x480, Esc closes (renderer window.close()), opened
-// from the tray or with --show-history.
-//
-// The pack listing REUSES the MCP PackStore index (store.entries() +
-// openPack()) — no duplicated scanning. This module owns the history:* IPC:
-// card metadata, lazy thumbnails (main-side nativeImage resize — the renderer
-// never sees file:// paths), lazy folder sizes, lazy search text, and every
-// card action except re-edit.
-//
-// RE-EDIT IS NOT OWNED HERE: history:open-pack calls session.startEditFlow
-// when a later stage adds it to session.ts; until then it logs a notice.
 import { app, BrowserWindow, clipboard, ipcMain, nativeImage, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -89,51 +76,30 @@ const MAX_PACK_NAME_LENGTH = 180
 const HISTORY_STARTUP_TIMEOUT_MS = 10_000
 const SHARE_PREVIEW_WIDTH = 240
 const SHARE_PREVIEW_HEIGHT = 180
-// Windows-invalid filename characters plus control chars.
 const INVALID_NAME_CHARS = /[<>:"/\\|?*\u0000-\u001f]/
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
-// What "Create ZIP" writes now, and so what a renamed pack's twin falls back to
-// when its own suffix is unrecognisable. `.capturepack` is still recognised for
-// packs zipped by earlier versions — see packArchive.ts, which owns that list
-// now, and the note in exporter.createPackZip on why the private extension had
-// to go.
 const PACK_EXT = '.zip'
 
 let historyWindow: BrowserWindow | null = null
 let ipcRegistered = false
 let liveSettings: Settings | null = null
 
-// One store for the History window, recreated when outputDir changes (the
-// settings GUI mutates the live settings object; History honors it on the
-// next access). Independent from the MCP server's store so History works
-// with MCP disabled — but it is the same PackStore implementation and index.
 let store: PackStore | null = null
 let storeDir: string | null = null
 let unsubscribeStore: (() => void) | null = null
 
-// Derived-data caches, keyed by pack path and invalidated by packStamp().
 const summaryCache = new Map<string, { stamp: number; summary: HistoryPackSummary }>()
 const searchTextCache = new Map<string, { stamp: number; text: string }>()
 const thumbCache = new Map<string, { stamp: number; dataUrl: string | null }>()
 const sizeCache = new Map<string, { stamp: number; bytes: number }>()
-// Metadata only: canonical full-image bytes are read one at a time and are
-// never retained in main. The cached revision is the review session's binding.
 const sharePlanCache = new Map<string, ShareBundlePlan>()
-// Planning, exact-still decode and creation each consume the same bounded
-// canonical-media budget. Serialize them for the one History window so the
-// per-operation cap cannot be multiplied by parallel invokes on other packs.
 let historyShareOperationInFlight = false
 
-/** Call once at startup (after settings load), before the window can open. */
 export function registerHistoryIpc(live: Settings): void {
   liveSettings = live
   if (ipcRegistered) return
   ipcRegistered = true
 
-  // EVERY render's lifecycle (fresh-capture saves, re-edit saves, History
-  // re-renders) is pushed to the window: after a re-edit save deletes the
-  // stale replay_annotated.webm, the card must show "Rendering…" — not an
-  // enabled [Retry Render] that would start a second concurrent render.
   onRenderStateChange((dirPath, state, ratio) => {
     if (historyWindow !== null && !historyWindow.isDestroyed()) {
       const payload: HistoryRenderStatusPayload = {
@@ -145,10 +111,6 @@ export function registerHistoryIpc(live: Settings): void {
     }
   })
 
-  // After Save Action results land seconds after the save, or later from a
-  // retry in the save toast. The pack-store watcher cannot see that write (see
-  // onActionResultsChange), so the card's results and size are dropped here
-  // and the open window re-lists.
   onActionResultsChange((packDir) => {
     forgetDerivedPackData(packDir)
     invalidateStorageUsage()
@@ -189,7 +151,7 @@ export function registerHistoryIpc(live: Settings): void {
         }
       }
     } catch {
-      dataUrl = null // corrupt snapshot: the card shows the placeholder
+      dataUrl = null
     }
     thumbCache.set(entry.path, { stamp, dataUrl })
     return dataUrl
@@ -211,11 +173,6 @@ export function registerHistoryIpc(live: Settings): void {
     }
   })
 
-  // The header's usage bar (issue #48). NOT summed from the per-card sizes
-  // above: those arrive one lazy invoke at a time as cards scroll into view, so
-  // a total built from them would climb while the user reads it and would be
-  // wrong for any pack they never scrolled to. storage.ts answers for the whole
-  // folder at once, from the same cached snapshot Settings draws its bar from.
   ipcMain.handle(IPC.historyUsage, (event): StorageUsage | null => {
     if (!fromHistory(event)) return null
     return liveSettings === null ? null : storageUsage(liveSettings)
@@ -244,10 +201,6 @@ export function registerHistoryIpc(live: Settings): void {
     return text
   })
 
-  // [Edit] — re-edit: loads the pack folder back into the editor. This is an
-  // invoke, not fire-and-forget: a busy flow used to make the button appear to
-  // do nothing, and History stayed in front even after an editor was accepted.
-  // The renderer closes History only after this returns ok.
   ipcMain.handle(IPC.historyOpenPack, (event, ref: unknown): HistoryActionResult => {
     if (!fromHistory(event)) return { ok: false, error: 'not the history window' }
     const entry = entryFor(ref)
@@ -380,8 +333,7 @@ export function registerHistoryIpc(live: Settings): void {
           index,
           width: still.width,
           height: still.height,
-          // Copy exactly the visible range: never expose a Buffer slab through
-          // the context-isolated bridge.
+          // Copy exact slice so Buffer shared slab is not exposed over IPC.
           pngBytes: Uint8Array.from(still.bytes),
         }
       } catch (err) {
@@ -434,7 +386,6 @@ export function registerHistoryIpc(live: Settings): void {
     else shell.showItemInFolder(entry.path)
   })
 
-  // No pack ref: this one is about the app, not about a row.
   ipcMain.on(IPC.historyOpenSettings, (event) => {
     if (!fromHistory(event)) return
     openSettingsWindow()
@@ -449,7 +400,6 @@ export function registerHistoryIpc(live: Settings): void {
   ipcMain.handle(IPC.historyCopyPrompt, async (event, ref: unknown): Promise<boolean> => {
     if (!fromHistory(event)) return false
     const entry = entryFor(ref)
-    // Same prompt text as the save toast (FIXED CONTRACT in saveToast.ts).
     if (entry === null) return false
     return copyTextToClipboard(analyzePrompt(entry.path))
   })
@@ -487,9 +437,7 @@ export function registerHistoryIpc(live: Settings): void {
     if (release === null) return { ok: false, error: t('history.shareErrBusy') }
     let changed = false
     try {
-      // Managed copies go first. If one is locked or otherwise cannot be
-      // trashed, keep the pack indexed so the remaining Share Copy can never
-      // become an invisible orphan after a superficially successful delete.
+      // Trash companion copies first so a lock failure cannot orphan them.
       if (entry.kind === 'dir') {
         const copies = [shareTwinPath(entry), siblingArchive(entry.path)].filter(
           (candidate): candidate is string => candidate !== null,
@@ -582,7 +530,6 @@ export function registerHistoryIpc(live: Settings): void {
   })
 }
 
-/** Opens the History window, or focuses the already-open one (single-instance). */
 export function openHistoryWindow(): void {
   if (historyWindow !== null && !historyWindow.isDestroyed()) {
     if (historyWindow.isMinimized()) historyWindow.restore()
@@ -596,8 +543,6 @@ export function openHistoryWindow(): void {
     minHeight: 480,
     autoHideMenuBar: true,
     backgroundColor: '#121216',
-    // Pre-load placeholder only: the renderer document title (localized via
-    // data-i18n) replaces it as soon as the page loads.
     title: liveSettings !== null ? uiT(liveSettings)('history.windowTitle') : 'CapturePack',
     show: false,
     webPreferences: {
@@ -668,20 +613,16 @@ export function openHistoryWindow(): void {
     })
 }
 
-/** t() for the current UI language (English before IPC registration). */
 function liveT(): ReturnType<typeof uiT> {
   return uiT(liveSettings ?? ({ language: 'system', packLanguage: 'ui' } as Settings))
 }
 
-/** Nudges an open History window to re-list (e.g. after a language change —
- * the list result carries the new uiLanguage, so the window re-renders). */
 export function notifyHistoryChanged(): void {
   if (historyWindow !== null && !historyWindow.isDestroyed()) {
     historyWindow.webContents.send(IPC.historyChanged)
   }
 }
 
-/** Stops the History pack-store watcher (app quit). */
 export function disposeHistory(): void {
   unsubscribeStore?.()
   unsubscribeStore = null
@@ -690,9 +631,6 @@ export function disposeHistory(): void {
   storeDir = null
   sharePlanCache.clear()
 }
-
-// ---------------------------------------------------------------------------
-// Store + listing
 
 function getStore(): PackStore {
   const settings = liveSettings
@@ -736,15 +674,11 @@ function beginHistoryShareOperation(packPath: string): (() => void) | null {
   }
 }
 
-// Every action channel takes the pack's absolute path as its ref and only acts
-// when that exact path is in the (freshly scanned) index — the renderer can
-// never point main at an arbitrary filesystem path.
 function entryFor(ref: unknown): RawPackEntry | null {
   if (typeof ref !== 'string' || ref === '') return null
   return getStore().entries().find((e) => e.path === ref) ?? null
 }
 
-// Prevents directory traversal or opening paths outside the pack directory (SPEC §5.3).
 export function safePackPath(baseDir: string, rel: unknown): string | null {
   const safeRel = safeViewerPath(rel)
   if (safeRel === null) return null
@@ -761,9 +695,6 @@ export function safePackPath(baseDir: string, rel: unknown): string | null {
   }
 }
 
-// Resolves the playable video file for a pack folder. Takes the declared annotated
-// replay from manifest.media.replay_annotated (falling back to replay_annotated.(webm|mp4)),
-// and falls back to manifest.media.replay when no annotated replay exists (SPEC §5.3, §7.2).
 export function resolveHistoryPlayFile(entryPath: string, manifest: Manifest | null): string | null {
   const declaredAnnotated =
     typeof manifest?.media?.replay_annotated === 'string' && manifest.media.replay_annotated.trim() !== ''
@@ -791,12 +722,7 @@ export function resolveHistoryPlayFile(entryPath: string, manifest: Manifest | n
   return null
 }
 
-// Cache stamp for derived data. The directory mtime alone is not enough:
-// updatePack rewrites manifest/annotations/report/snapshot IN PLACE, which on
-// Windows does not touch the directory entry — so the key files' mtimes are
-// folded in (absent files contribute nothing). plugins/action-results.json is
-// one of them: it is replaced inside a plugins/ folder that already exists, so
-// the pack folder's own mtime never moves when a delivery result lands.
+// Windows in-place file rewrites do not update parent dir mtime; fold key file mtimes.
 function packStamp(entry: RawPackEntry): number {
   if (entry.kind === 'zip') return entry.mtimeMs
   let stamp = entry.mtimeMs
@@ -805,7 +731,6 @@ function packStamp(entry: RawPackEntry): number {
       const m = fs.statSync(path.join(entry.path, rel)).mtimeMs
       if (m > stamp) stamp = m
     } catch {
-      // absent file: ignore
     }
   }
   return stamp
@@ -814,9 +739,6 @@ function packStamp(entry: RawPackEntry): number {
 function annotationsOf(pack: StorePackHandle): Annotation[] {
   const file = pack.annotations()
   if (!Array.isArray(file?.annotations)) return []
-  // Entry-level validation: a hand-edited annotations.json can hold null or
-  // non-object elements (valid JSON, so the parse-level array check passes).
-  // One such entry must never throw in summarize()/search/render paths.
   return file.annotations.filter((a) => a !== null && typeof a === 'object')
 }
 
@@ -830,8 +752,6 @@ function readZipActionResults(pack: StorePackHandle): ActionResult[] {
   }
 }
 
-// One malformed pack must never blank the whole listing: a summarize() throw
-// degrades to a warning card instead of rejecting the history:list invoke.
 function safeSummarize(entry: RawPackEntry): HistoryPackSummary {
   try {
     return summarize(entry)
@@ -864,10 +784,7 @@ export function summarize(entry: RawPackEntry): HistoryPackSummary {
   const stamp = packStamp(entry)
   const cached = summaryCache.get(entry.path)
   if (cached && cached.stamp === stamp) {
-    // The files declared by media.keyframes live below frames/. Removing one
-    // changes neither manifest.json nor the pack directory mtime on Windows,
-    // so re-check an annotated still pack (an image pack, or a replay-less
-    // video/legacy pack) even when its metadata is cached.
+    // Deleting files under frames/ does not bump pack mtime on Windows; re-check stills.
     const annotated =
       entry.kind === 'dir'
       && (cached.summary.captureKind === 'image' || !cached.summary.hasReplay)
@@ -884,8 +801,6 @@ export function summarize(entry: RawPackEntry): HistoryPackSummary {
                 )
           })()
         : cached.summary.annotated
-    // Managed copies live NEXT TO the pack: their create/delete changes the
-    // parent folder, not the pack, so both are re-checked on every listing.
     return {
       ...cached.summary,
       annotated,
@@ -898,7 +813,6 @@ export function summarize(entry: RawPackEntry): HistoryPackSummary {
   const pack = openPack(entry.path, entry.kind, entry.id)
   const manifest = pack.manifest()
   const annotations = annotationsOf(pack)
-  // ?. throughout: a malformed-but-parsed manifest may lack any of these.
   const hasReplay = typeof manifest?.media?.replay === 'string'
   const annotated: HistoryAnnotatedState = manifest === null
     ? 'none'
@@ -930,8 +844,6 @@ export function summarize(entry: RawPackEntry): HistoryPackSummary {
     renderInFlight: isRenderInFlight(entry.path),
     zipTwin: zipTwinPresent(entry),
     shareTwin: shareTwinPresent(entry),
-    // NOTE: cached by stamp — after a language change an unchanged malformed
-    // pack keeps its old-language warning until it changes on disk (harmless).
     warning: manifest === null ? (pack.warnings()[0] ?? liveT()('history.errManifestBad')) : null,
     actionResults: entry.kind === 'dir' ? readActionResults(entry.path) : readZipActionResults(pack),
   }
@@ -955,11 +867,6 @@ function shareTwinPresent(entry: RawPackEntry): boolean {
 
 async function sharePlanForHistory(plan: ShareBundlePlan): Promise<HistorySharePlan> {
   const stills = plan.entries.filter((entry) => entry.kind === 'annotated-still')
-  // Confirmation is the review boundary, so sampling is not allowed: every
-  // still that creation can publish must already be present in this plan. The
-  // thumbnail starts from the same canonical bytes creation writes, never the
-  // source container. Keep each IPC thumbnail bounded on both axes, including
-  // very tall valid PNGs, and decode sequentially to cap peak memory.
   const previews: string[] = []
   for (const entry of stills) {
     const canonical = await readCanonicalShareStill(entry)
@@ -1023,7 +930,6 @@ function shareErrorMessage(err: unknown, t: TranslateFn): string {
   }
 }
 
-/** Card title fallback (GOAL "History"): report.md's first sentence. */
 function reportFirstSentence(report: string | null): string | null {
   if (report === null) return null
   for (const raw of report.split('\n')) {
@@ -1046,9 +952,6 @@ function pruneCaches(live: Set<string>): void {
   }
 }
 
-// Drops the card summary and folder size of one pack. The path comes from the
-// save or retry that wrote it, not from the store's listing, so it is compared
-// resolved and, on Windows, case-insensitively.
 function forgetDerivedPackData(packDir: string): void {
   const key = (p: string): string => {
     const resolved = path.resolve(p)
@@ -1076,25 +979,14 @@ async function dirSize(dir: string): Promise<number> {
       if (d.isDirectory()) total += await dirSize(full)
       else if (d.isFile()) total += (await stat(full)).size
     } catch {
-      // vanished mid-walk: skip
     }
   }
   return total
 }
 
-// ---------------------------------------------------------------------------
-// Actions
-
-// Re-runs the existing background annotated-media pipeline for one pack:
-// replay-or-snapshot + annotations read from the folder, result written by
-// annotatedRender (files + manifest declaration). Fire-and-forget like the
-// save-time render; the terminal state is pushed to the window.
 function startRerender(entry: RawPackEntry): HistoryActionResult {
   const settings = liveSettings
   if (settings === null) return { ok: false, error: 'settings unavailable' }
-  // A render for this pack is already in flight (e.g. started by a save):
-  // join it instead of stacking a second hidden render window — its lifecycle
-  // pushes (onRenderStateChange above) drive the card state.
   if (isRenderInFlight(entry.path)) return { ok: true }
   const pack = openPack(entry.path, entry.kind, entry.id)
   const manifest = pack.manifest()
@@ -1116,8 +1008,6 @@ function startRerender(entry: RawPackEntry): HistoryActionResult {
   const rerenderKind = historyRerenderKind(manifest)
   let focusedSource: Buffer
   if (rerenderKind === 'replay') {
-    // historyRerenderKind only returns replay for a string declaration. Keep
-    // the guard local so malformed on-disk JSON still fails as an action result.
     if (typeof replayRel !== 'string') {
       return { ok: false, error: t('history.errNoReplayRender') }
     }
@@ -1142,9 +1032,6 @@ function startRerender(entry: RawPackEntry): HistoryActionResult {
     snapshotPng: Buffer
     replayWebm: Buffer | null
   }> = []
-  // Preflight every annotated secondary display before starting any write, so
-  // a damaged pack cannot be left with a freshly rendered focused view beside
-  // stale secondary outputs.
   for (const display of plan.displays) {
     const snapshotPng = pack.readBinary(display.snapshot)
     if (snapshotPng === null) {
@@ -1164,7 +1051,6 @@ function startRerender(entry: RawPackEntry): HistoryActionResult {
     ...(plan.focusedDisplay === undefined ? {} : { focusedDisplay: plan.focusedDisplay }),
     width: annotationsFile.reference_width,
     height: annotationsFile.reference_height,
-    // The render regenerates the pack documents from what it declared.
     docLanguage: packDocLanguage(settings),
   }
   if (rerenderKind === 'replay' && typeof replayRel === 'string') {
@@ -1177,9 +1063,6 @@ function startRerender(entry: RawPackEntry): HistoryActionResult {
         fps: settings.fps,
         replayDurationMs,
       },
-      // Terminal state reaches the window via onRenderStateChange (registered
-      // in registerHistoryIpc) — 'failed' leaves disk unchanged, so that push
-      // drops "Rendering…" back to [Retry].
       () => {},
     )
   } else {
@@ -1252,7 +1135,6 @@ async function renamePack(entry: RawPackEntry, rawName: string): Promise<History
     entry.kind === 'zip'
       ? path.join(parent, `${newName}${archiveSuffix(entry.path) ?? PACK_EXT}`)
       : path.join(parent, newName)
-  // Case-only renames are legal on Windows; anything else must not overwrite.
   const caseOnly = target.toLowerCase() === entry.path.toLowerCase()
   const stemTarget = path.join(parent, newName)
   if (
@@ -1268,14 +1150,10 @@ async function renamePack(entry: RawPackEntry, rawName: string): Promise<History
   ) {
     return { ok: false, error: liveT()('history.errNameExists') }
   }
-  // Resolve companion paths before the folder moves. They are siblings rather
-  // than children, but their names are defined by the old folder path.
   const oldZip = entry.kind === 'dir' ? siblingArchive(entry.path) : null
   const oldShare = entry.kind === 'dir' ? shareTwinPath(entry) : null
   const companionMoves: Array<{ from: string; to: string }> = []
   if (oldZip !== null) {
-    // Keeps the suffix it already had: renaming a pack must not also silently
-    // convert an older `.capturepack` archive into a `.zip`.
     companionMoves.push({
       from: oldZip,
       to: `${target}${archiveSuffix(oldZip) ?? PACK_EXT}`,
@@ -1285,9 +1163,6 @@ async function renamePack(entry: RawPackEntry, rawName: string): Promise<History
     companionMoves.push({ from: oldShare, to: shareBundlePath(target) })
   }
 
-  // Companions move first. If any step fails, every completed move is rolled
-  // back while the pack is still indexed at its original path. The pack itself
-  // moves last, so success can never strand an unindexed Share Copy.
   const moved: Array<{ from: string; to: string }> = []
   try {
     for (const move of companionMoves) {
@@ -1362,7 +1237,6 @@ function hasCaseInsensitivePackDirectory(stemPath: string): boolean {
       }
     }
   } catch {
-    // Missing or unreadable parent directory will fail on the subsequent move if needed.
   }
   return false
 }
@@ -1390,3 +1264,4 @@ function validatePackName(name: string): string | null {
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
+

@@ -1,9 +1,3 @@
-// Settings GUI window (GOAL "Settings GUI"): one compact dark 760x600 window
-// opened from the tray, single-instance, instant apply — no Save button. This
-// module owns the settings:* IPC: every patch is validated in settings.ts
-// (applyPartial, same per-key rules as settings.json loading), written to disk,
-// applied to the live settings object index.ts shares with every flow, and the
-// recorder-window set is rebuilt when a change affects it.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -60,19 +54,10 @@ import { applyPartial, clearOutputDirOverride, persistSettings } from './setting
 import { uiaPluginStatus } from './uia'
 import { setAutoUpdateCheck } from './updater'
 
-/** The online manual (GOAL "First-Run Tutorial"). */
 const GUIDE_URL = 'https://capturepack.dev/guide'
 
-/** The address the user needs, named once so the UI and the launcher agree. */
 const EXTENSIONS_URL = 'chrome://extensions'
 
-/**
- * Where Windows says each browser is installed.
- *
- * App Paths is the registry key the shell itself reads to turn "chrome" into an
- * executable, so this asks the same source Explorer's Run box does — HKCU first
- * because a per-user install shadows a machine-wide one.
- */
 async function browserExePath(exe: string): Promise<string | null> {
   const { execFile } = await import('node:child_process')
   const key = `Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`
@@ -98,17 +83,7 @@ async function browserExePath(exe: string): Promise<string | null> {
   return null
 }
 
-/**
- * Opens the browser on its extensions page, and SAYS WHETHER IT WORKED.
- *
- * The first cut ran `cmd /c start "" chrome chrome://extensions` and reported
- * nothing. `start` returns success for a browser it never found — it hands the
- * failure to a shell dialog, not to the exit code — so a user whose browser is
- * installed somewhere the shell does not resolve saw a button that did nothing
- * and told them nothing ("크롬 확장페이지가 안열리는데"). This resolves the
- * executable first and launches it directly, so "it did not open" is a fact the
- * panel can print alongside the address to paste by hand.
- */
+// Resolve and launch directly; cmd start returns 0 even when the browser is missing.
 async function openExtensionsPage(): Promise<string | null> {
   const { execFile } = await import('node:child_process')
   const candidates: readonly { exe: string; label: string }[] = [
@@ -142,9 +117,7 @@ interface ChromeInstallSnapshot {
   detected: readonly DetectedChromeExtension[]
 }
 
-// Secure Preferences can contain megabytes per profile. Connection truth is
-// in-memory and repaints every second; the disk/registry half is refreshed at a
-// human-scale cadence or immediately after an explicit setup action.
+// Cache disk/registry checks because Secure Preferences can be multi-MB per profile.
 const CHROME_INSTALL_STATUS_TTL_MS = 15_000
 let chromeInstallSnapshot: ChromeInstallSnapshot | null = null
 
@@ -165,7 +138,6 @@ async function chromeInstallStatus(force: boolean): Promise<ChromeInstallSnapsho
   return snapshot
 }
 
-/** The six-point health check, assembled from the three places it lives. */
 async function chromeStatus(forceInstallRefresh = false): Promise<ChromeIntegrationStatus> {
   const bridge = domBridgeStatus()
   const { host, detected } = await chromeInstallStatus(forceInstallRefresh)
@@ -197,39 +169,20 @@ async function chromeStatus(forceInstallRefresh = false): Promise<ChromeIntegrat
 }
 
 let settingsWindow: BrowserWindow | null = null
-// The live settings object, for pre-load window chrome (title) localization.
 let liveSettings: Settings | null = null
 
 export interface SettingsIpcHooks {
-  // Fired after a settings:set patch changed the UI language (instant apply:
-  // index.ts rebuilds the tray and nudges the History window).
   onLanguageChanged?: () => void
-  // The capture action a re-registered hotkey must trigger — the same closure
-  // index.ts bound at startup, so the accelerator swap changes nothing else.
   onCapture?: () => void
   onImageCapture?: () => void
-  // Fired after the capture hotkey was successfully re-registered (the tray's
-  // "Capture now" label shows the accelerator).
   onHotkeyChanged?: () => void
   onImageHotkeyChanged?: () => void
-  // Applies the per-user Windows login item immediately after the validated
-  // setting is persisted. Startup reconciliation uses the same callback.
   onLaunchAtLoginChanged?: (enabled: boolean) => void
 }
 
-// Registers the settings IPC handlers around the live settings object — the
-// same object index.ts hands to the capture flow, tray, and MCP server, so
-// mutations here apply instantly wherever main reads settings at use time.
-// Call once at startup, before the window can open.
 export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}): void {
   liveSettings = live
 
-  // Automatic history cleanup (issue #47) starts here because this is the one
-  // startup call that already holds the LIVE settings object, and the sweep has
-  // to follow that object rather than a copy taken at boot: a retention change
-  // made in this window is what the next run must honour, without a restart.
-  // Starting it is not running it — the first sweep is on a delay, the next is
-  // a day later, and settings:set below deliberately triggers neither.
   startRetentionScheduler(live)
 
   ipcMain.handle(IPC.settingsGet, (): SettingsGetResult => {
@@ -243,18 +196,10 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     }
   })
 
-  // The two things settings can only ASK for, read from reality (issues #54,
-  // #57). Cheap enough to re-poll after every patch and on window focus, which
-  // is what keeps the window truthful while captures happen behind it.
   ipcMain.handle(IPC.settingsStatus, (): SettingsStatusResult => liveStatus(live))
 
   ipcMain.handle(IPC.settingsMcpRestart, async (): Promise<SettingsStatusResult> => {
-    // Restart in place (GOAL "Settings GUI": instant apply where possible):
-    // only the HTTP server and its pack index are recreated — the capture
-    // buffer, the global hotkey and any open editor never notice.
     const restarted: McpStatus = await restartMcpServer(live)
-    // Read AFTER the restart, so the answer carries the settings the server now
-    // honors and the GUI's pending-change hints clear in the same message.
     return { ...liveStatus(live), mcp: restarted }
   })
 
@@ -265,26 +210,10 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
         : {}
     const before = { ...live }
     const applied = applyPartial(live, safePatch)
-    // Mutate in place: index.ts closures (hotkey flow, tray, MCP logging) hold
-    // this exact object reference.
     Object.assign(live, applied)
-    // An explicit, applied outputDir in the patch supersedes a --output-dir
-    // override even when the picked folder equals the override path —
-    // persistSettings cannot tell that intent apart from the values alone.
     if (typeof safePatch.outputDir === 'string' && applied.outputDir === safePatch.outputDir) {
       clearOutputDirOverride()
     }
-    // Capture hotkey (GOAL "Settings GUI" > Capture): applies instantly, and a
-    // conflict with another app's global shortcut is only detectable BY
-    // registering. On failure the setting reverts before anything is written,
-    // so the old accelerator keeps working and settings.json never records a
-    // hotkey the app does not actually hold; the renderer shows it inline.
-    // A hotkey patch re-registers whenever the accelerator the app actually
-    // HOLDS differs from the configured one — not merely when the value
-    // changed. A conflict at startup leaves settings.json naming a combination
-    // nothing is registered for; re-recording that same combination once the
-    // other app is gone must be able to take it back (value equality would
-    // make that patch, and Backspace-to-default, silent no-ops).
     let hotkeyFailed = false
     const hotkeyPatched = typeof safePatch.captureHotkey === 'string'
     if (
@@ -310,7 +239,6 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     } catch (err) {
       console.error('capturepack: settings write failed:', errorMessage(err))
     }
-    // The recorder-window set is built from these three; rebuild applies them live.
     if (
       live.recordingEnabled !== before.recordingEnabled ||
       live.captureDisplay !== before.captureDisplay ||
@@ -318,29 +246,15 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
       live.replaySeconds !== before.replaySeconds ||
       live.replayMaxWidth !== before.replayMaxWidth
     ) {
-      // recordingEnabled rides the same rebuild: OFF resolves to an empty
-      // recorder set and every capture window closes; ON rebuilds the set.
       void restartCapture(live)
     }
-    // The Surface Timeline retains as far back as the replay does, and follows a
-    // change WITHOUT a session restart (issue #64, protocol GAP 2: the retention
-    // window on every tick IS the contract, so shortening the replay must shrink
-    // the ring immediately rather than at the next launch).
     if (live.replaySeconds !== before.replaySeconds) {
       updateContextRetention(live.replaySeconds * 1000)
       setDomRetention(live.replaySeconds * 1000)
     }
-    // The Windows UI Automation checkbox owns BOTH costs: the one-shot dump at
-    // the next capture and the resident Lane A tracker right now. Previously
-    // only the former stopped, leaving the largest plugin process running after
-    // the user explicitly switched the plugin off.
     if (live.uiaEnabled !== before.uiaEnabled) {
       updateContextUiaEnabled(live.uiaEnabled)
     }
-    // Chrome DOM is a real plugin switch. OFF closes every live bridge socket
-    // and clears buffered DOM events now; ON updates the stable extension
-    // folder first and reopens the pipe, so a still-running native host redials
-    // without a browser-page reload.
     if (live.chromeDomEnabled !== before.chromeDomEnabled) {
       if (live.chromeDomEnabled) {
         syncExtensionIfChanged()
@@ -351,30 +265,15 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
       }
       chromeInstallSnapshot = null
     }
-    // The updater honors the toggle live (GOAL: instant apply where possible).
     if (live.autoUpdateCheck !== before.autoUpdateCheck) {
       setAutoUpdateCheck(live.autoUpdateCheck)
     }
     if (live.launchAtLogin !== before.launchAtLogin) {
       hooks.onLaunchAtLoginChanged?.(live.launchAtLogin)
     }
-    // Instant apply (GOAL i18n): the tray rebuilds and open windows re-render.
     if (live.language !== before.language) {
       hooks.onLanguageChanged?.()
     }
-    // LAST, and the only awaited step: "Enable MCP server" is the switch it says
-    // it is (v0.1.6). Unchecking it STOPS the running server and checking it
-    // starts one, both before this reply is sent. It used to be advisory — the
-    // server kept answering requests and the status row kept saying "Running on
-    // …" with the box unchecked, which is the same lie as a tray icon that
-    // claims to be recording.
-    //
-    // AWAITED rather than fired and forgotten, because the renderer re-reads the
-    // live status the moment this resolves: the bind (or the close) has to have
-    // settled or the row would repaint from the state we just left behind. It
-    // goes last so a slow bind cannot delay any of the instant-apply hooks
-    // above. mcpAutoStart is deliberately not consulted — flipping this switch
-    // by hand IS the manual start mcpAutoStart governs.
     if (live.mcpEnabled !== before.mcpEnabled) {
       await restartMcpServer(live)
     }
@@ -410,13 +309,6 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     }
   })
 
-  // Settings > Integrations (GOAL "Extension Install & Management UX").
-  //
-  // Everything reported here is READ at the moment it is asked for: the
-  // manifest off disk, the registry values out of the registry, the handshake
-  // off the wire. A remembered "installed" is worth nothing when a browser
-  // update, another profile, or the user's own cleanup can undo any of the
-  // three without telling us.
   ipcMain.handle(IPC.settingsChromeStatus, async (): Promise<ChromeIntegrationStatus> => {
     return chromeStatus()
   })
@@ -424,9 +316,6 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
   ipcMain.handle(
     IPC.settingsChromeInstall,
     async (_event, extensionId: unknown): Promise<ChromeIntegrationStatus> => {
-      // An unpacked extension's ID is 32 lowercase letters a-p; the Web Store
-      // uses the same alphabet. Anything else is not an ID, and writing it
-      // would produce a manifest that silently allows nobody.
       const id = typeof extensionId === 'string' ? extensionId.trim().toLowerCase() : ''
       if (!/^[a-p]{32}$/.test(id)) throw new Error('that is not a Chrome extension ID')
       try {
@@ -444,13 +333,7 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     return chromeStatus(true)
   })
 
-  // chrome://extensions cannot be opened by shell.openExternal — the scheme is
-  // the browser's own. Starting the browser WITH the page is the same thing
-  // from the user's side, and asking the registry where Chrome is beats
-  // guessing at Program Files.
-  //
-  // A HANDLE, not a fire-and-forget send: the panel prints the address to type
-  // when this fails, and it can only do that if it is told.
+  // shell.openExternal rejects chrome:// URLs, so launch the browser directly.
   ipcMain.handle(IPC.settingsChromeOpenExtensionsPage, async (): Promise<string | null> => {
     return openExtensionsPage()
   })
@@ -469,12 +352,6 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     return chromeStatus(true)
   })
 
-  // Storage (GOAL "Settings GUI"): the app that fills the folder is the one
-  // that should be able to empty it. Both handlers go through storage.ts, which
-  // reads the same pack index History lists and deletes through, so nothing
-  // else the user keeps in that folder is ever counted or touched — and the
-  // number on the usage bar, the number in the confirmation and the set of
-  // folders that actually move to the Recycle Bin are one answer.
   ipcMain.handle(IPC.settingsStorageUsage, async (): Promise<StorageUsage> => {
     return storageUsage(live)
   })
@@ -483,9 +360,6 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     IPC.settingsStoragePurge,
     async (_event, days: unknown): Promise<StoragePurgeResult> => {
       const olderThanDays = typeof days === 'number' && Number.isFinite(days) ? days : NaN
-      // Zero is a button of its own — "Delete everything" — and it says so
-      // before it runs. Negative is still nothing this panel can mean, and a
-      // value this function does not recognise deletes nothing.
       if (!(olderThanDays >= 0)) {
         return { ok: false, packsDeleted: 0, bytesFreed: 0, error: 'unsupported age' }
       }
@@ -562,9 +436,6 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
     void shell.openPath(dir)
   })
 
-  // The online manual (GOAL "First-Run Tutorial"). The address is a constant
-  // here rather than a parameter: a renderer that could name the destination
-  // could name any destination.
   ipcMain.on(IPC.settingsOpenGuide, () => {
     void shell.openExternal(GUIDE_URL).catch((err: unknown) => {
       console.error(
@@ -646,21 +517,14 @@ export function openSettingsWindow(): void {
     })
 }
 
-// Re-registers the capture hotkey after `live.captureHotkey` changed. Returns
-// true when the new accelerator is now live; on refusal `live.captureHotkey` is
-// rolled back to `previous`, that accelerator is put back in place, and the
-// caller reports the conflict to the settings window.
 function applyCaptureHotkey(live: Settings, previous: string, hooks: SettingsIpcHooks): boolean {
   const handler = hooks.onCapture
-  if (handler === undefined) return true // No capture wired (tests/dev harness).
+  if (handler === undefined) return true
   if (registerCaptureHotkey(live.captureHotkey, handler)) {
     hooks.onHotkeyChanged?.()
     return true
   }
   live.captureHotkey = previous
-  // Best effort: the previous accelerator was just released, so take it back.
-  // A failure here would mean another app grabbed it in between — nothing left
-  // to do but leave the app hotkey-less until the next successful change.
   registerCaptureHotkey(previous, handler)
   return false
 }
@@ -681,8 +545,6 @@ function applyImageCaptureHotkey(
   return false
 }
 
-// Labels use physical pixels (size x scaleFactor) so they match the snapshot
-// resolution the user will actually get, plus DIP position and a primary mark.
 function listDisplays(live: Settings): SettingsDisplayOption[] {
   const t = uiT(live)
   const primaryId = screen.getPrimaryDisplay().id
@@ -694,13 +556,6 @@ function listDisplays(live: Settings): SettingsDisplayOption[] {
   })
 }
 
-/**
- * Everything the settings window shows that is LIVE rather than configured.
- *
- * `mcpSettings` falls back to the live values when no start has ever been
- * attempted: no start means nothing is pending, so showing no "press Restart"
- * hints is the honest answer rather than hinting at every MCP key at once.
- */
 function liveStatus(live: Settings): SettingsStatusResult {
   return {
     mcp: mcpStatus(),
@@ -712,3 +567,4 @@ function liveStatus(live: Settings): SettingsStatusResult {
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
+
