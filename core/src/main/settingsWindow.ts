@@ -396,8 +396,18 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
   })
 
   ipcMain.handle(IPC.settingsOpenOutput, async (): Promise<void> => {
-    fs.mkdirSync(live.outputDir, { recursive: true })
-    await shell.openPath(live.outputDir)
+    try {
+      fs.mkdirSync(live.outputDir, { recursive: true })
+    } catch (err) {
+      logWarn(`[settings] could not create the output folder: ${errorMessage(err)}`)
+      return
+    }
+    try {
+      const error = await shell.openPath(live.outputDir)
+      if (error !== '') logWarn(`[settings] could not open the output folder: ${error}`)
+    } catch (err) {
+      logWarn(`[settings] could not open the output folder: ${errorMessage(err)}`)
+    }
   })
 
   // Settings > Integrations (GOAL "Extension Install & Management UX").
@@ -565,8 +575,8 @@ export function registerSettingsIpc(live: Settings, hooks: SettingsIpcHooks = {}
   })
 }
 
-// Opens the settings window, or focuses the already-open one (single-instance).
-// Not alwaysOnTop; Esc closes it (handled in the renderer via window.close()).
+const SETTINGS_STARTUP_TIMEOUT_MS = 10_000
+
 export function openSettingsWindow(): void {
   if (settingsWindow !== null && !settingsWindow.isDestroyed()) {
     if (settingsWindow.isMinimized()) settingsWindow.restore()
@@ -581,8 +591,6 @@ export function openSettingsWindow(): void {
     fullscreenable: false,
     autoHideMenuBar: true,
     backgroundColor: '#121216',
-    // Pre-load placeholder only: the renderer document title (localized via
-    // data-i18n) replaces it as soon as the page loads.
     title: liveSettings !== null ? uiT(liveSettings)('settings.windowTitle') : 'CapturePack',
     show: false,
     webPreferences: {
@@ -590,12 +598,52 @@ export function openSettingsWindow(): void {
     },
   })
   win.setMenuBarVisibility(false)
-  win.once('ready-to-show', () => win.show())
+  let revealed = false
+  let startupTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    startupTimer = null
+    if (revealed || win.isDestroyed() || win.isVisible()) return
+    logWarn(
+      `[settings] Settings window did not become visible within ${SETTINGS_STARTUP_TIMEOUT_MS} ms — closing it`,
+    )
+    if (settingsWindow === win) settingsWindow = null
+    win.destroy()
+  }, SETTINGS_STARTUP_TIMEOUT_MS)
+  startupTimer.unref()
+  const clearStartupTimer = (): void => {
+    if (startupTimer === null) return
+    clearTimeout(startupTimer)
+    startupTimer = null
+  }
+  const reveal = (): void => {
+    if (revealed || win.isDestroyed()) return
+    revealed = true
+    clearStartupTimer()
+    win.show()
+    win.focus()
+  }
+  // Windows/GPU startup can omit ready-to-show; did-finish-load is the fallback.
+  win.once('ready-to-show', reveal)
+  win.webContents.once('did-finish-load', reveal)
+  win.webContents.once('render-process-gone', (_event, details) => {
+    logWarn(`[settings] Settings renderer exited (${details.reason})`)
+    clearStartupTimer()
+    if (settingsWindow === win) settingsWindow = null
+    if (!win.isDestroyed()) win.destroy()
+  })
   win.on('closed', () => {
+    clearStartupTimer()
     if (settingsWindow === win) settingsWindow = null
   })
-  void win.loadFile(path.join(app.getAppPath(), 'dist', 'renderer', 'settings', 'settings.html'))
   settingsWindow = win
+  void win
+    .loadFile(path.join(app.getAppPath(), 'dist', 'renderer', 'settings', 'settings.html'))
+    .catch((err: unknown) => {
+      clearStartupTimer()
+      if (settingsWindow === win) settingsWindow = null
+      if (win.isDestroyed()) return
+      logWarn(`[settings] could not load the Settings window: ${errorMessage(err)}`)
+      win.destroy()
+    })
 }
 
 // Re-registers the capture hotkey after `live.captureHotkey` changed. Returns

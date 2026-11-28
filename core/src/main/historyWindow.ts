@@ -604,37 +604,19 @@ export function openHistoryWindow(): void {
       preload: path.join(app.getAppPath(), 'dist', 'preload', 'history.js'),
     },
   })
-  // Publish ownership before loading. Any load/crash cleanup below can then
-  // clear the same singleton reference through the normal `closed` path.
   historyWindow = win
   win.setMenuBarVisibility(false)
-  win.once('ready-to-show', () => {
-    if (!win.isDestroyed()) {
-      win.show()
-      win.focus()
-    }
-  })
-  win.on('closed', () => {
+  let revealed = false
+  let startupTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    startupTimer = null
+    if (revealed || win.isDestroyed() || win.isVisible()) return
+    console.error(
+      `capturepack: History did not become visible within ${HISTORY_STARTUP_TIMEOUT_MS} ms — closing it`,
+    )
     if (historyWindow === win) {
       historyWindow = null
       sharePlanCache.clear()
     }
-  })
-  // Live refresh: the store watcher pushes history:changed; window focus is the
-  // backstop for changes a dead watcher missed (the store rescans on access).
-  win.on('focus', () => {
-    if (!win.isDestroyed()) win.webContents.send(IPC.historyChanged)
-  })
-
-  // Like the editor, History starts hidden. A failed load or a renderer that
-  // never paints must not occupy the singleton forever while every later click
-  // merely focuses an invisible window.
-  let startupTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-    startupTimer = null
-    if (win.isDestroyed() || win.isVisible()) return
-    console.error(
-      `capturepack: History did not become visible within ${HISTORY_STARTUP_TIMEOUT_MS} ms — closing it`,
-    )
     win.destroy()
   }, HISTORY_STARTUP_TIMEOUT_MS)
   startupTimer.unref()
@@ -643,15 +625,44 @@ export function openHistoryWindow(): void {
     clearTimeout(startupTimer)
     startupTimer = null
   }
+  const reveal = (): void => {
+    if (revealed || win.isDestroyed()) return
+    revealed = true
+    clearStartupTimer()
+    win.show()
+    win.focus()
+  }
+  // Windows/GPU startup can omit ready-to-show; did-finish-load is the fallback.
+  win.once('ready-to-show', reveal)
+  win.webContents.once('did-finish-load', reveal)
+  win.on('closed', () => {
+    clearStartupTimer()
+    if (historyWindow === win) {
+      historyWindow = null
+      sharePlanCache.clear()
+    }
+  })
+  win.on('focus', () => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.historyChanged)
+  })
   win.once('show', clearStartupTimer)
-  win.once('closed', clearStartupTimer)
   win.webContents.once('render-process-gone', (_event, details) => {
     console.error(`capturepack: History renderer exited (${details.reason})`)
+    clearStartupTimer()
+    if (historyWindow === win) {
+      historyWindow = null
+      sharePlanCache.clear()
+    }
     if (!win.isDestroyed()) win.destroy()
   })
   void win
     .loadFile(path.join(app.getAppPath(), 'dist', 'renderer', 'history', 'history.html'))
     .catch((err: unknown) => {
+      clearStartupTimer()
+      if (historyWindow === win) {
+        historyWindow = null
+        sharePlanCache.clear()
+      }
       console.error('capturepack: loading History failed:', errorMessage(err))
       if (!win.isDestroyed()) win.destroy()
     })

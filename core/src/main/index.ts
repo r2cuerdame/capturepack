@@ -549,8 +549,20 @@ function main(): void {
         },
         onOpenHistory: () => openHistoryWindow(),
         onOpenOutput: () => {
-          fs.mkdirSync(settings.outputDir, { recursive: true })
-          void shell.openPath(settings.outputDir)
+          try {
+            fs.mkdirSync(settings.outputDir, { recursive: true })
+          } catch (err) {
+            logWarn(`[tray] could not create the output folder: ${String(err)}`)
+            return
+          }
+          void shell
+            .openPath(settings.outputDir)
+            .then((error) => {
+              if (error !== '') logWarn(`[tray] could not open the output folder: ${error}`)
+            })
+            .catch((err: unknown) => {
+              logWarn(`[tray] could not open the output folder: ${String(err)}`)
+            })
         },
         onOpenSettings: () => openSettingsWindow(),
         // Manual check (GOAL "Tray Menu"): runs even with auto-check off; the

@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const read = (relative) => readFileSync(resolve(root, relative), 'utf8')
@@ -108,6 +110,12 @@ const checks = [
     (i18n.match(/'app\.upToDate'/gu) ?? []).length ===
       (i18n.match(/'app\.updateReady'/gu) ?? []).length,
   ],
+  [
+    'Tray Open output folder guards mkdirSync and openPath failures',
+    /onOpenOutput:\s*\(\)\s*=>\s*\{[\s\S]{0,800}try\s*\{[\s\S]{0,200}mkdirSync\(settings\.outputDir[\s\S]{0,600}could not open the output folder/u.test(
+      index,
+    ),
+  ],
 ]
 
 let failed = 0
@@ -116,9 +124,148 @@ for (const [name, passed] of checks) {
   if (!passed) failed += 1
 }
 
+function runWindowRevealChecks() {
+  const work = mkdtempSync(join(tmpdir(), 'capturepack-window-reveal-'))
+  try {
+    const electronStub = join(work, 'electron-stub.cjs')
+    const updaterStub = join(work, 'electron-updater-stub.cjs')
+    writeFileSync(
+      updaterStub,
+      `const noop = () => {};\n` +
+        `exports.autoUpdater = { on: noop, checkForUpdates: () => Promise.resolve(), quitAndInstall: noop, autoDownload: true, autoInstallOnAppQuit: true, allowPrerelease: false, allowDowngrade: false };\n`,
+    )
+    writeFileSync(
+      electronStub,
+      `const noop = () => {};\n` +
+        `function createEmitter() {\n` +
+        `  const map = new Map();\n` +
+        `  return {\n` +
+        `    on(ev, fn) { const s = map.get(ev) || new Set(); s.add(fn); map.set(ev, s); return this; },\n` +
+        `    once(ev, fn) { const w = (...a) => { this.removeListener(ev, w); fn(...a); }; return this.on(ev, w); },\n` +
+        `    off(ev, fn) { return this.removeListener(ev, fn); },\n` +
+        `    removeListener(ev, fn) { map.get(ev)?.delete(fn); return this; },\n` +
+        `    removeAllListeners(ev) { if (ev === undefined) map.clear(); else map.delete(ev); return this; },\n` +
+        `    emit(ev, ...a) { for (const fn of [...(map.get(ev) || [])]) fn(...a); return true; },\n` +
+        `  };\n` +
+        `}\n` +
+        `const appEmitter = createEmitter();\n` +
+        `const ipcEmitter = createEmitter();\n` +
+        `const screenEmitter = createEmitter();\n` +
+        `const handlers = new Map();\n` +
+        `const windows = [];\n` +
+        `const openPathCalls = [];\n` +
+        `const harness = { windows, handlers, nextLoadBehavior: null, openPathCalls, openPathResult: '' };\n` +
+        `let nextId = 1;\n` +
+        `class MockBrowserWindow {\n` +
+        `  static getAllWindows() { return windows.filter((w) => !w.destroyed); }\n` +
+        `  static fromWebContents(wc) { return windows.find((w) => w.webContents === wc) || null; }\n` +
+        `  constructor() {\n` +
+        `    this.id = nextId++;\n` +
+        `    this._emitter = createEmitter();\n` +
+        `    this._wcEmitter = createEmitter();\n` +
+        `    this.loadedFile = null;\n` +
+        `    this.showCount = 0;\n` +
+        `    this.focusCount = 0;\n` +
+        `    this.visible = false;\n` +
+        `    this.destroyed = false;\n` +
+        `    this.webContents = {\n` +
+        `      on: (ev, fn) => this._wcEmitter.on(ev, fn),\n` +
+        `      once: (ev, fn) => this._wcEmitter.once(ev, fn),\n` +
+        `      emit: (ev, ...a) => this._wcEmitter.emit(ev, ...a),\n` +
+        `      send: noop,\n` +
+        `      isDestroyed: () => this.destroyed,\n` +
+        `    };\n` +
+        `    windows.push(this);\n` +
+        `  }\n` +
+        `  on(ev, fn) { return this._emitter.on(ev, fn); }\n` +
+        `  once(ev, fn) { return this._emitter.once(ev, fn); }\n` +
+        `  removeListener(ev, fn) { return this._emitter.removeListener(ev, fn); }\n` +
+        `  emit(ev, ...a) { return this._emitter.emit(ev, ...a); }\n` +
+        `  setMenuBarVisibility() {}\n` +
+        `  getBounds() { return { x: 0, y: 0, width: 560, height: 570 }; }\n` +
+        `  setPosition() {}\n` +
+        `  isDestroyed() { return this.destroyed; }\n` +
+        `  isMinimized() { return false; }\n` +
+        `  restore() {}\n` +
+        `  isVisible() { return this.visible; }\n` +
+        `  show() { if (this.destroyed) return; this.showCount += 1; this.visible = true; this.emit('show'); }\n` +
+        `  focus() { if (this.destroyed) return; this.focusCount += 1; }\n` +
+        `  close() { if (this.destroyed) return; this.destroyed = true; this.visible = false; this.emit('closed'); }\n` +
+        `  destroy() { if (this.destroyed) return; this.destroyed = true; this.visible = false; this.emit('closed'); }\n` +
+        `  loadFile(file) {\n` +
+        `    this.loadedFile = file;\n` +
+        `    const fn = harness.nextLoadBehavior;\n` +
+        `    harness.nextLoadBehavior = null;\n` +
+        `    return fn ? fn(this, file) : Promise.resolve();\n` +
+        `  }\n` +
+        `}\n` +
+        `exports.app = Object.assign(appEmitter, {\n` +
+        `  getAppPath: () => ${JSON.stringify(root)},\n` +
+        `  getVersion: () => '0.0.0-check',\n` +
+        `  getName: () => 'capturepack-check',\n` +
+        `  getPath: (name) => ${JSON.stringify(work)} + '/' + (name || 'userData'),\n` +
+        `  getLocale: () => 'en',\n` +
+        `  getPreferredSystemLanguages: () => ['en'],\n` +
+        `  isPackaged: false,\n` +
+        `  whenReady: () => Promise.resolve(),\n` +
+        `  quit: noop, exit: noop, requestSingleInstanceLock: () => true,\n` +
+        `});\n` +
+        `exports.BrowserWindow = MockBrowserWindow;\n` +
+        `exports.ipcMain = Object.assign(ipcEmitter, {\n` +
+        `  handle: (channel, fn) => { handlers.set(channel, fn); },\n` +
+        `  removeHandler: (channel) => { handlers.delete(channel); },\n` +
+        `});\n` +
+        `exports.screen = Object.assign(screenEmitter, {\n` +
+        `  getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 }],\n` +
+        `  getPrimaryDisplay: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 }),\n` +
+        `  getCursorScreenPoint: () => ({ x: 100, y: 100 }),\n` +
+        `  getDisplayNearestPoint: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 }),\n` +
+        `});\n` +
+        `exports.clipboard = { writeText: noop, writeImage: noop, readText: () => '' };\n` +
+        `exports.dialog = { showMessageBox: () => Promise.resolve({ response: 0 }), showOpenDialog: () => Promise.resolve({ canceled: true, filePaths: [] }), showErrorBox: noop };\n` +
+        `exports.shell = { openPath: async (p) => { openPathCalls.push(p); return harness.openPathResult; }, showItemInFolder: noop, openExternal: () => Promise.resolve() };\n` +
+        `exports.crashReporter = { start: noop };\n` +
+        `exports.globalShortcut = { register: () => true, unregister: noop, unregisterAll: noop };\n` +
+        `exports.desktopCapturer = { getSources: () => Promise.resolve([]) };\n` +
+        `exports.session = { defaultSession: { setDisplayMediaRequestHandler: noop } };\n` +
+        `exports.webContents = { fromId: () => null, getAllWebContents: () => [] };\n` +
+        `exports.safeStorage = { isEncryptionAvailable: () => false, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString('utf8') };\n` +
+        `exports.nativeImage = { createFromPath: () => ({}), createEmpty: () => ({}), createFromBuffer: () => ({}) };\n` +
+        `exports.Notification = class { show() {} on() {} };\n` +
+        `exports.Menu = { buildFromTemplate: () => ({}), setApplicationMenu: noop };\n` +
+        `globalThis.__windowRevealHarness = harness;\n`,
+    )
+    const bundle = join(work, 'window-reveal-check.cjs')
+    execFileSync(
+      process.execPath,
+      [
+        join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'),
+        join(root, 'scripts', 'window-reveal-check.ts'),
+        '--bundle',
+        '--platform=node',
+        '--format=cjs',
+        `--outfile=${bundle}`,
+        `--alias:electron=${electronStub}`,
+        `--alias:electron-updater=${updaterStub}`,
+      ],
+      { stdio: ['ignore', 'ignore', 'inherit'] },
+    )
+    execFileSync(process.execPath, [bundle], { stdio: 'inherit' })
+    return true
+  } catch {
+    return false
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+const runtimeOk = runWindowRevealChecks()
+if (!runtimeOk) failed += 1
+
+const totalChecks = checks.length + 1
 if (failed !== 0) {
-  console.error(`\n${failed}/${checks.length} About window checks failed.`)
+  console.error(`\n${failed}/${totalChecks} About window checks failed.`)
   process.exitCode = 1
 } else {
-  console.log(`\n${checks.length}/${checks.length} About window checks passed.`)
+  console.log(`\n${totalChecks}/${totalChecks} About window checks passed.`)
 }

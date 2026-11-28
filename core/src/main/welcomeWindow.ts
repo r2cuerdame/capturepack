@@ -15,18 +15,13 @@ import { IPC } from '../shared/ipc'
 import type { WelcomeInfoResult } from '../shared/ipc'
 import type { Settings } from '../shared/types'
 import { uiLanguage, uiT } from './locale'
+import { logWarn } from './log'
 import { persistSettings } from './settings'
 
-// CONTENT size (useContentSize below), not window size: on Windows a plain
-// `height` includes the title bar and borders, which took ~39px off a layout
-// that never scrolls — enough to clip the footer hint, and the action row with
-// it, in the longer languages (es/pt/fr/de) or with a long output path.
 const WIDTH = 560
 const HEIGHT = 570
-// [Try it now] closes the window before capturing. The desktop is FROZEN by the
-// capture, so the window has to be gone from the composited frame first — a
-// close() is not on screen until the compositor has drawn the next frame.
 const TRY_NOW_DELAY_MS = 220
+const WELCOME_STARTUP_TIMEOUT_MS = 10_000
 
 export interface WelcomeHooks {
   // The capture action the global hotkey triggers — the SAME closure index.ts
@@ -126,13 +121,53 @@ export function openWelcomeWindow(): void {
     Math.round(Math.max(work.x, work.x + (work.width - outer.width) / 2)),
     Math.round(Math.max(work.y, work.y + (work.height - outer.height) / 2)),
   )
-  win.once('ready-to-show', () => win.show())
+  let revealed = false
+  let startupTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    startupTimer = null
+    if (revealed || win.isDestroyed() || win.isVisible()) return
+    logWarn(
+      `[welcome] Welcome window did not become visible within ${WELCOME_STARTUP_TIMEOUT_MS} ms — closing it`,
+    )
+    if (welcomeWindow === win) welcomeWindow = null
+    win.destroy()
+  }, WELCOME_STARTUP_TIMEOUT_MS)
+  startupTimer.unref()
+  const clearStartupTimer = (): void => {
+    if (startupTimer === null) return
+    clearTimeout(startupTimer)
+    startupTimer = null
+  }
+  const reveal = (): void => {
+    if (revealed || win.isDestroyed()) return
+    revealed = true
+    clearStartupTimer()
+    win.show()
+    win.focus()
+    markShown()
+  }
+  // Windows/GPU startup can omit ready-to-show; did-finish-load is the fallback.
+  win.once('ready-to-show', reveal)
+  win.webContents.once('did-finish-load', reveal)
+  win.webContents.once('render-process-gone', (_event, details) => {
+    logWarn(`[welcome] Welcome renderer exited (${details.reason})`)
+    clearStartupTimer()
+    if (welcomeWindow === win) welcomeWindow = null
+    if (!win.isDestroyed()) win.destroy()
+  })
   win.on('closed', () => {
+    clearStartupTimer()
     if (welcomeWindow === win) welcomeWindow = null
   })
-  void win.loadFile(path.join(app.getAppPath(), 'dist', 'renderer', 'welcome', 'welcome.html'))
   welcomeWindow = win
-  markShown()
+  void win
+    .loadFile(path.join(app.getAppPath(), 'dist', 'renderer', 'welcome', 'welcome.html'))
+    .catch((err: unknown) => {
+      clearStartupTimer()
+      if (welcomeWindow === win) welcomeWindow = null
+      if (win.isDestroyed()) return
+      logWarn(`[welcome] could not load the Welcome window: ${String(err)}`)
+      win.destroy()
+    })
 }
 
 /**
