@@ -53,6 +53,7 @@ const VIDEO_PROFILE_CHECKS = new Set([
   'check:display-media-policy',
   'check:capture-cadence',
   'check:capture-latency',
+  'check:usability-field',
   'check:native-replay-fallback',
   'check:replay-health',
   'check:source-latency-calibration',
