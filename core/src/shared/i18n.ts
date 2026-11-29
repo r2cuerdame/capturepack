@@ -173,9 +173,6 @@ const EN = {
   'editor.displayNotRecording': 'no replay — {reason}',
   'editor.displayBroken': 'frame unavailable',
   'editor.objectUncovered': 'No object data was recorded for this moment',
-  // NO "scrub to the end to pick". Picking is a still-image affordance and a
-  // video is never offered one at any frame, so telling anyone to move the
-  // playhead to reach a pick promises a gesture that does not exist.
   'editor.objectSingleInstant': 'This capture recorded objects at the capture instant only',
   'editor.objectCycle': 'Tab cycles the objects under the cursor',
   'editor.objectLevelControl': 'Control · {label}',
@@ -814,7 +811,7 @@ const KO: Record<I18nKey, string> = {
   'editor.displayBroken': '화면을 불러올 수 없음',
   'editor.objectUncovered': '이 시점의 개체 정보는 기록되지 않았습니다',
   'editor.objectSingleInstant':
-    '이 캡처는 캡처 순간의 개체만 기록했습니다 — 끝으로 이동하면 선택할 수 있습니다',
+    '이 캡처는 캡처 순간의 개체만 기록했습니다',
   'editor.objectCycle': 'Tab 키로 커서 아래 개체를 차례로 바꿀 수 있습니다',
   'editor.objectLevelControl': '컨트롤 · {label}',
   'editor.objectLevelWindow': '창 · {label}',
@@ -1409,7 +1406,7 @@ const JA: Record<I18nKey, string> = {
   'editor.displayBroken': '画面を読み込めません',
   'editor.objectUncovered': 'この時点のオブジェクト情報は記録されていません',
   'editor.objectSingleInstant':
-    'このキャプチャはキャプチャ時点のオブジェクトのみ記録しています — 末尾に戻すと選択できます',
+    'このキャプチャはキャプチャ時点のオブジェクトのみ記録しています',
   'editor.objectCycle': 'Tab キーでカーソル下のオブジェクトを切り替えられます',
   'editor.objectLevelControl': 'コントロール · {label}',
   'editor.objectLevelWindow': 'ウィンドウ · {label}',
@@ -2004,7 +2001,7 @@ const ZH: Record<I18nKey, string> = {
   'editor.displayNotRecording': '无回放 — {reason}',
   'editor.displayBroken': '无法加载画面',
   'editor.objectUncovered': '此时刻没有记录对象数据',
-  'editor.objectSingleInstant': '此捕获仅记录了捕获瞬间的对象 — 移到末尾即可选择',
+  'editor.objectSingleInstant': '此捕获仅记录了捕获瞬间的对象',
   'editor.objectCycle': '按 Tab 键可在光标下的对象之间切换',
   'editor.objectLevelControl': '控件 · {label}',
   'editor.objectLevelWindow': '窗口 · {label}',
@@ -2596,7 +2593,7 @@ const ES: Record<I18nKey, string> = {
   'editor.displayBroken': 'imagen no disponible',
   'editor.objectUncovered': 'No se registraron datos de objetos para este momento',
   'editor.objectSingleInstant':
-    'Esta captura solo registró objetos en el instante de la captura: vuelve al final para seleccionar',
+    'Esta captura solo registró objetos en el instante de la captura',
   'editor.objectCycle': 'Tab recorre los objetos bajo el cursor',
   'editor.objectLevelControl': 'Control · {label}',
   'editor.objectLevelWindow': 'Ventana · {label}',
@@ -3196,7 +3193,7 @@ const FR: Record<I18nKey, string> = {
   'editor.displayBroken': 'image indisponible',
   'editor.objectUncovered': 'Aucune donnée d’objet n’a été enregistrée pour cet instant',
   'editor.objectSingleInstant':
-    'Cette capture n’a enregistré les objets qu’à l’instant de la capture : revenez à la fin pour sélectionner',
+    'Cette capture n’a enregistré les objets qu’à l’instant de la capture',
   'editor.objectCycle': 'Tab fait défiler les objets sous le curseur',
   'editor.objectLevelControl': 'Contrôle · {label}',
   'editor.objectLevelWindow': 'Fenêtre · {label}',
@@ -3799,7 +3796,7 @@ const DE: Record<I18nKey, string> = {
   'editor.displayBroken': 'Bild nicht verfügbar',
   'editor.objectUncovered': 'Für diesen Moment wurden keine Objektdaten aufgezeichnet',
   'editor.objectSingleInstant':
-    'Diese Aufnahme hat Objekte nur im Aufnahmemoment erfasst — ans Ende springen, um auszuwählen',
+    'Diese Aufnahme hat Objekte nur im Aufnahmemoment erfasst',
   'editor.objectCycle': 'Tab wechselt durch die Objekte unter dem Zeiger',
   'editor.objectLevelControl': 'Steuerelement · {label}',
   'editor.objectLevelWindow': 'Fenster · {label}',
@@ -4403,7 +4400,7 @@ const PT: Record<I18nKey, string> = {
   'editor.displayBroken': 'imagem indisponível',
   'editor.objectUncovered': 'Nenhum dado de objeto foi registrado para este momento',
   'editor.objectSingleInstant':
-    'Esta captura registrou objetos apenas no instante da captura — volte ao fim para selecionar',
+    'Esta captura registrou objetos apenas no instante da captura',
   'editor.objectCycle': 'Tab alterna entre os objetos sob o cursor',
   'editor.objectLevelControl': 'Controle · {label}',
   'editor.objectLevelWindow': 'Janela · {label}',
@@ -5004,7 +5001,7 @@ const RU: Record<I18nKey, string> = {
   'editor.displayBroken': 'кадр недоступен',
   'editor.objectUncovered': 'Для этого момента данные об объектах не записаны',
   'editor.objectSingleInstant':
-    'В этом захвате объекты записаны только на момент захвата — вернитесь в конец, чтобы выбрать',
+    'В этом захвате объекты записаны только на момент захвата',
   'editor.objectCycle': 'Tab переключает объекты под курсором',
   'editor.objectLevelControl': 'Элемент · {label}',
   'editor.objectLevelWindow': 'Окно · {label}',
