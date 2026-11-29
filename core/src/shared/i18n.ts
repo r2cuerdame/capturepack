@@ -1,22 +1,3 @@
-// Shared i18n layer (GOAL "Internationalization (9+ languages)"): every user-
-// visible UI string in the app goes through makeT(); no hardcoded UI strings
-// outside the dictionaries below and the static English source text in the
-// renderer html files (which is re-applied from these dictionaries at load via
-// data-i18n attributes).
-//
-// Deliberate English-only surfaces (NOT routed through this layer):
-// - MCP tool names/descriptions/responses (LLM-facing API surface, mcp/tools.ts)
-// - the save toast's "Copy Prompt" text (FIXED CONTRACT in saveToast.ts)
-// - console/log output and internal IPC guard errors the user never sees
-// - pack document PROSE (packdocs.ts/report.ts): template HEADINGS and short
-//   labels are localized via the pack.* keys; explanatory prose stays English
-//   so the documents remain canonical for AI readers
-// - the user's own title/note text is NEVER translated
-//
-// Adding a language = adding one dictionary entry; a missing key or missing
-// translation falls back to English at runtime (and the Record<I18nKey,string>
-// typing keeps every shipped dictionary complete at compile time).
-
 import type { RecorderFailureReason } from './ipc'
 
 export const SUPPORTED_LANGUAGES = ['en', 'ko', 'ja', 'zh', 'es', 'fr', 'de', 'pt', 'ru'] as const
@@ -40,20 +21,11 @@ export function isSupportedLanguage(value: string): value is Language {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(value)
 }
 
-/**
- * Resolves the settings.language value ("system" or a language code) to a
- * supported language: an explicit supported code wins; anything else (i.e.
- * "system") derives from the app locale's two-letter code; fallback English.
- */
 export function resolveLanguage(setting: string, appLocale: string): Language {
   if (isSupportedLanguage(setting)) return setting
   const two = appLocale.slice(0, 2).toLowerCase()
   return isSupportedLanguage(two) ? two : 'en'
 }
-
-// ---------------------------------------------------------------------------
-// English — the key set and the fallback for every other dictionary.
-// ---------------------------------------------------------------------------
 
 const EN = {
   'common.cancel': 'Cancel',
@@ -90,8 +62,6 @@ const EN = {
   'tray.tooltipStoppedDisplay': 'CapturePack — not recording on {display} — {reason}',
   'tray.recordingStarted':
     'The last {seconds} seconds are always available. Press {hotkey} to capture.',
-  // "Replay buffer" is OUR word, not the user's (issue #46): every surface says
-  // what actually happens — the last N seconds are (not) being recorded.
   'tray.recordingFailed': 'The last {seconds} seconds are not being recorded: {reason}',
   'tray.recordingFailedDisplay':
     'The last {seconds} seconds are not being recorded on {display}: {reason}',
@@ -173,9 +143,6 @@ const EN = {
   'editor.displayNotRecording': 'no replay — {reason}',
   'editor.displayBroken': 'frame unavailable',
   'editor.objectUncovered': 'No object data was recorded for this moment',
-  // NO "scrub to the end to pick". Picking is a still-image affordance and a
-  // video is never offered one at any frame, so telling anyone to move the
-  // playhead to reach a pick promises a gesture that does not exist.
   'editor.objectSingleInstant': 'This capture recorded objects at the capture instant only',
   'editor.objectCycle': 'Tab cycles the objects under the cursor',
   'editor.objectLevelControl': 'Control · {label}',
@@ -187,28 +154,15 @@ const EN = {
   'editor.objectWindowOffDisplay':
     'This window’s controls are on another screen — the window itself is pickable',
   'editor.objectNoData': 'No object data here',
-  // Per-display object data (GOAL "Multi-Monitor Support"): every screen has its
-  // own index, so a screen the dump reached nothing on says exactly that —
-  // never "there are no objects".
   'editor.objectDisplayNoData': 'No object data for display {index}',
-  // TRUE of every board point no display covers — the gap between two screens,
-  // and the empty band above or below a shorter one, which "between displays"
-  // would misdescribe on the very common mixed-height desk.
   'editor.objectGutter': 'Not on any captured display — nothing to pick here',
   'editor.objectBoxTookClick': 'The box here took the click — pick a smaller object inside it',
   'editor.objectDropped': 'No object data was captured — object picking is off for this capture',
-  // Zoom control (GOAL "Editor Chrome"): [-] slider [+] in the top bar. The
-  // gesture it mirrors is named in the tooltip, so the control teaches the
-  // shortcut instead of replacing it.
   'editor.zoomInTooltip': 'Zoom in (Ctrl+Wheel)',
   'editor.zoomOutTooltip': 'Zoom out (Ctrl+Wheel)',
   'editor.zoomSliderTooltip': 'Zoom — double-click to fit',
   'editor.oneToOneTooltip': 'Show at native 1:1 size',
   'editor.windowModeTooltip': 'Toggle windowed mode (F11)',
-  // Shortcut sheet (GOAL "Editor Chrome"). The key column joins these atoms
-  // with ' + '; Ctrl/Shift/Alt/Space stay untranslated (the app spells the
-  // capture accelerator that way everywhere), while Enter/Esc/Del are printed
-  // differently per locale and come from here.
   'editor.helpTooltip': 'Shortcuts (F1)',
   'editor.helpTitle': 'Shortcuts',
   'settings.integrations': 'Integrations',
@@ -261,9 +215,6 @@ const EN = {
   'settings.chkPicks': '{picks} element pick(s) received, {rejected} refused',
   'editor.tutorialTitle': 'Three gestures, no toolbar',
   'editor.tutorialClickTitle': 'Left click',
-  // The tutorial is shown for BOTH capture kinds, so this line has to be true of
-  // both: a screenshot picks the real object, a video picks nothing at all and
-  // takes the boxes you draw. Nothing "follows" anything — tracking is gone too.
   'editor.tutorialClickBody':
     'In a screenshot, selects the real window or control under the pointer. In a video, it selects a box you already drew.',
   'editor.tutorialDragTitle': 'Right drag',
@@ -285,8 +236,6 @@ const EN = {
   'editor.keyRightDrag': 'Right drag',
   'editor.keyWheel': 'Wheel',
   'editor.keyDrag': 'drag',
-  // A whole gesture, not an atom joined to a modifier: the middle button IS the
-  // pan (issue #55), so it is spelled out on its own.
   'editor.keyMiddleDrag': 'Middle-button drag',
   'editor.keyEnter': 'Enter',
   'editor.keyEsc': 'Esc',
@@ -398,17 +347,12 @@ const EN = {
   'settings.replayMaxWidth': 'Replay resolution limit',
   'settings.replayMaxWidthHint':
     'Only the replay video is scaled — the snapshot always stays at native resolution.',
-  // The replay-resolution presets (issue #45). Each label states the TRADE (how
-  // sharp, how much CPU) rather than a bare pixel count, because that is the
-  // question being answered — GOAL "Capture must stay cheap".
   'settings.replayResNative': 'Native — no scaling, sharpest, most CPU',
   'settings.replayRes3840': '3840 px — 4K, near-native, heavy CPU',
   'settings.replayRes2560': '2560 px — 1440p, sharp, moderate CPU',
   'settings.replayRes1920': '1920 px — 1080p, recommended balance',
   'settings.replayRes1280': '1280 px — 720p, light on CPU',
   'settings.replayRes720': '720 px — smallest replay, least CPU',
-  // A stored width that is not one of the presets (an older profile, a
-  // hand-edited settings.json): it is SHOWN, never silently snapped.
   'settings.replayResCustom': '{width} px — kept from settings.json',
   'settings.annotationSection': 'Annotation',
   'settings.defaultManualDuration': 'Default manual duration',
@@ -418,22 +362,13 @@ const EN = {
   'settings.unitMsNotch': 'ms / notch',
   'settings.readOnlyBadge': 'read-only',
   'settings.mcpEnable': 'Enable MCP server',
-  // PERMANENT sub-hints on the two switches, not pending-change hints: neither
-  // is ever pending. "Enable MCP server" stops and starts the server the instant
-  // it is clicked (v0.1.6 — it used to be advisory while the server kept
-  // answering requests), and "Start automatically" only governs the next APP
-  // start. Each says what it actually decides, and when.
   'settings.mcpEnableHint': 'starts and stops the server right away',
   'settings.mcpAutoStartHint': 'when CapturePack starts, if the server is enabled',
-  // The MCP server restarts IN PLACE now (issue #54), so nothing in this
-  // section costs an app restart any more.
   'settings.restartMcpToApply': 'press Restart to apply',
   'settings.mcpAutoStart': 'Start automatically',
   'settings.mcpPort': 'Port',
   'settings.mcpWatch': 'Watch export folder',
   'settings.mcpLog': 'Log requests',
-  // LIVE server state (issue #54): read from the running server, never from the
-  // settings above — the port can be taken and autostart can be off.
   'settings.mcpStatus': 'Server status',
   'settings.mcpRunning': 'Running on {url}',
   'settings.mcpStarting': 'Starting…',
@@ -444,8 +379,6 @@ const EN = {
   'settings.mcpStoppedError': 'Not running — {error}',
   'settings.mcpRestart': 'Restart',
   'settings.mcpRestarting': 'Restarting…',
-  // One-click client setup (issue #56): a ready-made command/config block and
-  // the prompt to hand the AI once it is connected.
   'settings.mcpSetup': 'Set up a client',
   'settings.mcpCopySetup': 'Copy setup command',
   'settings.mcpCopyPrompt': 'Copy prompt',
@@ -481,8 +414,6 @@ const EN = {
   'settings.comingSoon': 'Coming soon',
   'settings.comingSoonLower': 'coming soon',
   'settings.install': 'Install',
-  // Plugin rows (issue #57): every row explains itself and reports its REAL
-  // state. The "?" reveals the long form of the one-line summary.
   'settings.pluginExplain': 'What this plugin does',
   'settings.pluginToggleDetails': 'Show or hide plugin details',
   'settings.uiaSummary':
@@ -633,9 +564,6 @@ const EN = {
   'about.openLogs': 'Open logs folder',
   'about.showWelcome': 'Show welcome again',
 
-  // Welcome window (GOAL "Welcome (first launch after install)"). The hotkey,
-  // the replay length, the output folder and the MCP endpoint are filled in
-  // from live settings — never spelled out in these strings.
   'welcome.windowTitle': 'CapturePack — Welcome',
   'welcome.heading': 'CapturePack is running in your tray.',
   'welcome.hotkeyLine': 'Press {hotkey} anytime',
@@ -647,8 +575,7 @@ const EN = {
   'welcome.step3Title': 'Save',
   'welcome.step3Body': 'a folder lands in {folder}',
   'welcome.trayLine': 'The tray icon opens History — every capture you have saved.',
-  // The quoted sentence is what the user says to an AI: it stays English in
-  // every language, like the save toast's Copy Prompt text.
+  // The quoted sentence stays English in every language on purpose.
   'welcome.mcpLine':
     'The built-in MCP server lets any AI read your captures: “Analyze the latest CapturePack.”',
   'welcome.mcpEndpoint': 'MCP endpoint: {url}',
@@ -814,7 +741,7 @@ const KO: Record<I18nKey, string> = {
   'editor.displayBroken': '화면을 불러올 수 없음',
   'editor.objectUncovered': '이 시점의 개체 정보는 기록되지 않았습니다',
   'editor.objectSingleInstant':
-    '이 캡처는 캡처 순간의 개체만 기록했습니다 — 끝으로 이동하면 선택할 수 있습니다',
+    '이 캡처는 캡처 순간의 개체만 기록했습니다',
   'editor.objectCycle': 'Tab 키로 커서 아래 개체를 차례로 바꿀 수 있습니다',
   'editor.objectLevelControl': '컨트롤 · {label}',
   'editor.objectLevelWindow': '창 · {label}',
@@ -1409,7 +1336,7 @@ const JA: Record<I18nKey, string> = {
   'editor.displayBroken': '画面を読み込めません',
   'editor.objectUncovered': 'この時点のオブジェクト情報は記録されていません',
   'editor.objectSingleInstant':
-    'このキャプチャはキャプチャ時点のオブジェクトのみ記録しています — 末尾に戻すと選択できます',
+    'このキャプチャはキャプチャ時点のオブジェクトのみ記録しています',
   'editor.objectCycle': 'Tab キーでカーソル下のオブジェクトを切り替えられます',
   'editor.objectLevelControl': 'コントロール · {label}',
   'editor.objectLevelWindow': 'ウィンドウ · {label}',
@@ -2004,7 +1931,7 @@ const ZH: Record<I18nKey, string> = {
   'editor.displayNotRecording': '无回放 — {reason}',
   'editor.displayBroken': '无法加载画面',
   'editor.objectUncovered': '此时刻没有记录对象数据',
-  'editor.objectSingleInstant': '此捕获仅记录了捕获瞬间的对象 — 移到末尾即可选择',
+  'editor.objectSingleInstant': '此捕获仅记录了捕获瞬间的对象',
   'editor.objectCycle': '按 Tab 键可在光标下的对象之间切换',
   'editor.objectLevelControl': '控件 · {label}',
   'editor.objectLevelWindow': '窗口 · {label}',
@@ -2596,7 +2523,7 @@ const ES: Record<I18nKey, string> = {
   'editor.displayBroken': 'imagen no disponible',
   'editor.objectUncovered': 'No se registraron datos de objetos para este momento',
   'editor.objectSingleInstant':
-    'Esta captura solo registró objetos en el instante de la captura: vuelve al final para seleccionar',
+    'Esta captura solo registró objetos en el instante de la captura',
   'editor.objectCycle': 'Tab recorre los objetos bajo el cursor',
   'editor.objectLevelControl': 'Control · {label}',
   'editor.objectLevelWindow': 'Ventana · {label}',
@@ -3196,7 +3123,7 @@ const FR: Record<I18nKey, string> = {
   'editor.displayBroken': 'image indisponible',
   'editor.objectUncovered': 'Aucune donnée d’objet n’a été enregistrée pour cet instant',
   'editor.objectSingleInstant':
-    'Cette capture n’a enregistré les objets qu’à l’instant de la capture : revenez à la fin pour sélectionner',
+    'Cette capture n’a enregistré les objets qu’à l’instant de la capture',
   'editor.objectCycle': 'Tab fait défiler les objets sous le curseur',
   'editor.objectLevelControl': 'Contrôle · {label}',
   'editor.objectLevelWindow': 'Fenêtre · {label}',
@@ -3799,7 +3726,7 @@ const DE: Record<I18nKey, string> = {
   'editor.displayBroken': 'Bild nicht verfügbar',
   'editor.objectUncovered': 'Für diesen Moment wurden keine Objektdaten aufgezeichnet',
   'editor.objectSingleInstant':
-    'Diese Aufnahme hat Objekte nur im Aufnahmemoment erfasst — ans Ende springen, um auszuwählen',
+    'Diese Aufnahme hat Objekte nur im Aufnahmemoment erfasst',
   'editor.objectCycle': 'Tab wechselt durch die Objekte unter dem Zeiger',
   'editor.objectLevelControl': 'Steuerelement · {label}',
   'editor.objectLevelWindow': 'Fenster · {label}',
@@ -4403,7 +4330,7 @@ const PT: Record<I18nKey, string> = {
   'editor.displayBroken': 'imagem indisponível',
   'editor.objectUncovered': 'Nenhum dado de objeto foi registrado para este momento',
   'editor.objectSingleInstant':
-    'Esta captura registrou objetos apenas no instante da captura — volte ao fim para selecionar',
+    'Esta captura registrou objetos apenas no instante da captura',
   'editor.objectCycle': 'Tab alterna entre os objetos sob o cursor',
   'editor.objectLevelControl': 'Controle · {label}',
   'editor.objectLevelWindow': 'Janela · {label}',
@@ -5004,7 +4931,7 @@ const RU: Record<I18nKey, string> = {
   'editor.displayBroken': 'кадр недоступен',
   'editor.objectUncovered': 'Для этого момента данные об объектах не записаны',
   'editor.objectSingleInstant':
-    'В этом захвате объекты записаны только на момент захвата — вернитесь в конец, чтобы выбрать',
+    'В этом захвате объекты записаны только на момент захвата',
   'editor.objectCycle': 'Tab переключает объекты под курсором',
   'editor.objectLevelControl': 'Элемент · {label}',
   'editor.objectLevelWindow': 'Окно · {label}',
@@ -5485,10 +5412,6 @@ const RU: Record<I18nKey, string> = {
   'pack.plugins': 'Плагины',
 }
 
-// ---------------------------------------------------------------------------
-// Dictionary registry + t()
-// ---------------------------------------------------------------------------
-
 export const DICT: Record<Language, Record<I18nKey, string>> = {
   en: EN,
   ko: KO,
@@ -5511,11 +5434,6 @@ function interpolate(template: string, vars: TranslateVars): string {
   })
 }
 
-/**
- * Returns t(key, vars?) for `lang`. An unsupported lang behaves as English;
- * a missing key or missing translation falls back to the English string, and
- * an entirely unknown key falls back to the key itself (never throws).
- */
 export function makeT(lang: string): TranslateFn {
   const dict: Partial<Record<I18nKey, string>> = isSupportedLanguage(lang) ? DICT[lang] : EN
   return (key, vars) => {
@@ -5524,12 +5442,6 @@ export function makeT(lang: string): TranslateFn {
   }
 }
 
-/**
- * ONE wording per recorder failure, for every surface that has to name it: the
- * tray tooltip and balloon (main), the editor's replay chip and display
- * captions, and the save toast (renderers). A user who is told "not recording"
- * in the tray must read the SAME reason in the pack they just saved.
- */
 export function recorderFailureText(t: TranslateFn, reason: RecorderFailureReason): string {
   switch (reason) {
     case 'screen-unavailable':
@@ -5552,16 +5464,6 @@ export function recorderFailureText(t: TranslateFn, reason: RecorderFailureReaso
       return t('recorder.nativeExportFailed')
   }
 }
-
-// ---------------------------------------------------------------------------
-// Renderer helper: re-applies the active language over the static English
-// source text in the html files. Elements opt in with:
-//   data-i18n             -> textContent
-//   data-i18n-title       -> title attribute (tooltips)
-//   data-i18n-placeholder -> placeholder attribute (inputs)
-//   data-i18n-aria-label  -> aria-label attribute
-// (Renderer windows only — main never calls this.)
-// ---------------------------------------------------------------------------
 
 export function applyDomI18n(t: TranslateFn, root: ParentNode = document): void {
   for (const node of root.querySelectorAll<HTMLElement>('[data-i18n]')) {

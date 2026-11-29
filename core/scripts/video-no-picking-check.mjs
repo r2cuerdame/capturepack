@@ -74,15 +74,19 @@ check(
 const i18n = source('src/shared/i18n.ts')
 const editorHtml = source('src/renderer/editor/editor.html')
 
-function localeTutorialClickBody(code) {
+function localeEntry(code, key) {
   const startPattern = new RegExp(`^const ${code}\\b`, 'm')
   const startMatch = startPattern.exec(i18n)
   if (!startMatch) return ''
   const after = i18n.slice(startMatch.index + startMatch[0].length)
   const endMatch = /\n(?:const [A-Z]{2}\b|export const DICT\b)/.exec(after)
   const block = endMatch ? after.slice(0, endMatch.index) : after
-  const entry = /'editor\.tutorialClickBody'\s*:\s*'((?:\\.|[^'\\])*)'/.exec(block)
+  const entry = new RegExp(`'${key.replace(/\./g, '\\.')}'\\s*:\\s*'((?:\\\\.|[^'\\\\])*)'`).exec(block)
   return entry ? entry[1] : ''
+}
+
+function localeTutorialClickBody(code) {
+  return localeEntry(code, 'editor.tutorialClickBody')
 }
 
 const tutorialCopyContracts = [
@@ -117,6 +121,28 @@ for (const { code, stale, still, video } of tutorialCopyContracts) {
     `i18n ${code} tutorialClickBody distinguishes screenshot from video without tracking`,
     text.length > 0 && !stale.test(text) && still.test(text) && video.test(text),
     text || `missing editor.tutorialClickBody in ${code}`,
+  )
+}
+
+const singleInstantContracts = [
+  { code: 'EN', stale: /\b(?:end|scrub|playhead|pick|select)\b/i, instant: /\binstant\b/i },
+  { code: 'KO', stale: /끝|이동|되돌|선택/, instant: /캡처 순간/ },
+  { code: 'JA', stale: /末尾|戻|移動|選択/, instant: /キャプチャ時点/ },
+  { code: 'ZH', stale: /末尾|移到|返回|选择/, instant: /捕获瞬间/ },
+  { code: 'ES', stale: /\bfinal\b|vuelve|selecci/i, instant: /\binstante\b/i },
+  { code: 'FR', stale: /\bfin\b|revenez|s[ée]lection/i, instant: /\binstant\b/i },
+  { code: 'DE', stale: /\bEnde\b|springen|ausw[äa]hl/i, instant: /Aufnahmemoment/i },
+  { code: 'PT', stale: /\bfim\b|volte|selecion/i, instant: /\binstante\b/i },
+  { code: 'RU', stale: /конец|конц|верн|выбр/i, instant: /момент/i },
+]
+
+console.log('\nSINGLE-INSTANT COPY OFFERS NO SCRUB-TO-PICK')
+for (const { code, stale, instant } of singleInstantContracts) {
+  const text = localeEntry(code, 'editor.objectSingleInstant')
+  check(
+    `i18n ${code} objectSingleInstant states the capture instant without a scrub-to-pick gesture`,
+    text.length > 0 && !stale.test(text) && instant.test(text),
+    text || `missing editor.objectSingleInstant in ${code}`,
   )
 }
 
