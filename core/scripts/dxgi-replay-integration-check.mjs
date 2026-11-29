@@ -1,10 +1,6 @@
-// Electron-main source contract for the guarded DXGI replay integration.
-// The runtime protocol and native helper have executable checks of their own;
-// this guards the application seams without starting capture windows.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-// Executable #243 ownership regression accompanies the application seam checks.
 import './dxgi-replay-ownership-check.mjs'
 import './dxgi-replay-lifecycle-check.mjs'
 
