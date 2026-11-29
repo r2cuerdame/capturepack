@@ -5442,44 +5442,34 @@ export function makeT(lang: string): TranslateFn {
   }
 }
 
-export function recorderFailureText(t: TranslateFn, reason: RecorderFailureReason): string {
-  switch (reason) {
-    case 'screen-unavailable':
-      return t('recorder.screenUnavailable')
-    case 'recorder-unavailable':
-      return t('recorder.recorderUnavailable')
-    case 'stream-ended':
-      return t('recorder.streamEnded')
-    case 'process-stopped':
-      return t('recorder.processStopped')
-    case 'did-not-start':
-      return t('recorder.didNotStart')
-    case 'no-frames':
-      return t('recorder.noFrames')
-    case 'replay-timeout':
-      return t('recorder.replayTimeout')
-    case 'buffer-too-short':
-      return t('recorder.bufferTooShort')
-    case 'native-export-failed':
-      return t('recorder.nativeExportFailed')
-  }
+const RECORDER_FAILURE_KEYS: Record<RecorderFailureReason, I18nKey> = {
+  'screen-unavailable': 'recorder.screenUnavailable',
+  'recorder-unavailable': 'recorder.recorderUnavailable',
+  'stream-ended': 'recorder.streamEnded',
+  'process-stopped': 'recorder.processStopped',
+  'did-not-start': 'recorder.didNotStart',
+  'no-frames': 'recorder.noFrames',
+  'replay-timeout': 'recorder.replayTimeout',
+  'buffer-too-short': 'recorder.bufferTooShort',
+  'native-export-failed': 'recorder.nativeExportFailed',
 }
 
+export function recorderFailureText(t: TranslateFn, reason: RecorderFailureReason): string {
+  return t(RECORDER_FAILURE_KEYS[reason])
+}
+
+const DOM_I18N_TARGETS: ReadonlyArray<readonly [string, (node: HTMLElement, text: string) => void]> = [
+  ['data-i18n', (node, text) => { node.textContent = text }],
+  ['data-i18n-title', (node, text) => { node.title = text }],
+  ['data-i18n-placeholder', (node, text) => node.setAttribute('placeholder', text)],
+  ['data-i18n-aria-label', (node, text) => node.setAttribute('aria-label', text)],
+]
+
 export function applyDomI18n(t: TranslateFn, root: ParentNode = document): void {
-  for (const node of root.querySelectorAll<HTMLElement>('[data-i18n]')) {
-    const key = node.dataset['i18n']
-    if (key !== undefined) node.textContent = t(key as I18nKey)
-  }
-  for (const node of root.querySelectorAll<HTMLElement>('[data-i18n-title]')) {
-    const key = node.dataset['i18nTitle']
-    if (key !== undefined) node.title = t(key as I18nKey)
-  }
-  for (const node of root.querySelectorAll<HTMLElement>('[data-i18n-placeholder]')) {
-    const key = node.dataset['i18nPlaceholder']
-    if (key !== undefined) node.setAttribute('placeholder', t(key as I18nKey))
-  }
-  for (const node of root.querySelectorAll<HTMLElement>('[data-i18n-aria-label]')) {
-    const key = node.dataset['i18nAriaLabel']
-    if (key !== undefined) node.setAttribute('aria-label', t(key as I18nKey))
+  for (const [attribute, apply] of DOM_I18N_TARGETS) {
+    for (const node of root.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+      const key = node.getAttribute(attribute)
+      if (key !== null) apply(node, t(key as I18nKey))
+    }
   }
 }

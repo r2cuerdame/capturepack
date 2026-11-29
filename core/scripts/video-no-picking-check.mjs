@@ -73,78 +73,83 @@ check(
 
 const i18n = source('src/shared/i18n.ts')
 const editorHtml = source('src/renderer/editor/editor.html')
+const localeBlocks = new Map()
+
+function localeBlock(code) {
+  if (localeBlocks.has(code)) return localeBlocks.get(code)
+  const startMatch = new RegExp(`^const ${code}\\b`, 'm').exec(i18n)
+  let block = ''
+  if (startMatch) {
+    const after = i18n.slice(startMatch.index + startMatch[0].length)
+    const endMatch = /\n(?:const [A-Z]{2}\b|export const DICT\b)/.exec(after)
+    block = endMatch ? after.slice(0, endMatch.index) : after
+  }
+  localeBlocks.set(code, block)
+  return block
+}
 
 function localeEntry(code, key) {
-  const startPattern = new RegExp(`^const ${code}\\b`, 'm')
-  const startMatch = startPattern.exec(i18n)
-  if (!startMatch) return ''
-  const after = i18n.slice(startMatch.index + startMatch[0].length)
-  const endMatch = /\n(?:const [A-Z]{2}\b|export const DICT\b)/.exec(after)
-  const block = endMatch ? after.slice(0, endMatch.index) : after
-  const entry = new RegExp(`'${key.replace(/\./g, '\\.')}'\\s*:\\s*'((?:\\\\.|[^'\\\\])*)'`).exec(block)
+  const entry = new RegExp(`'${key.replace(/\./g, '\\.')}'\\s*:\\s*'((?:\\\\.|[^'\\\\])*)'`).exec(localeBlock(code))
   return entry ? entry[1] : ''
 }
 
-function localeTutorialClickBody(code) {
-  return localeEntry(code, 'editor.tutorialClickBody')
+function copyHolds(text, { stale, required }) {
+  return text.length > 0 && !stale.test(text) && required.every((pattern) => pattern.test(text))
 }
 
-const tutorialCopyContracts = [
-  { code: 'EN', stale: /\bfollows\b/i, still: /\bscreenshot\b/i, video: /\bvideo\b/i },
-  { code: 'KO', stale: /따라갑니다|따라가/, still: /스크린샷/, video: /영상/ },
-  { code: 'JA', stale: /追いかけ/, still: /スクリーンショット/, video: /動画/ },
-  { code: 'ZH', stale: /跟随/, still: /截图/, video: /视频/ },
-  { code: 'ES', stale: /\blo sigue\b/i, still: /\bcaptura\b/i, video: /\bv[íi]deo\b/i },
-  { code: 'FR', stale: /\ble suit\b/i, still: /\bcapture\b/i, video: /\bvid[ée]o\b/i },
-  { code: 'DE', stale: /\bfolgt ihm\b/i, still: /\bscreenshot\b/i, video: /\bvideo\b/i },
-  { code: 'PT', stale: /\bsegui-lo\b/i, still: /\bcaptura\b/i, video: /\bv[íi]deo\b/i },
-  { code: 'RU', stale: /следует/i, still: /скриншот/i, video: /видео/i },
-]
+function checkLocaleCopy(key, claim, contracts) {
+  const name = key.slice(key.lastIndexOf('.') + 1)
+  for (const [code, contract] of Object.entries(contracts)) {
+    const text = localeEntry(code, key)
+    check(`i18n ${code} ${name} ${claim}`, copyHolds(text, contract), text || `missing ${key} in ${code}`)
+  }
+}
+
+const tutorialClickContracts = {
+  EN: { stale: /\bfollows\b/i, required: [/\bscreenshot\b/i, /\bvideo\b/i] },
+  KO: { stale: /따라갑니다|따라가/, required: [/스크린샷/, /영상/] },
+  JA: { stale: /追いかけ/, required: [/スクリーンショット/, /動画/] },
+  ZH: { stale: /跟随/, required: [/截图/, /视频/] },
+  ES: { stale: /\blo sigue\b/i, required: [/\bcaptura\b/i, /\bv[íi]deo\b/i] },
+  FR: { stale: /\ble suit\b/i, required: [/\bcapture\b/i, /\bvid[ée]o\b/i] },
+  DE: { stale: /\bfolgt ihm\b/i, required: [/\bscreenshot\b/i, /\bvideo\b/i] },
+  PT: { stale: /\bsegui-lo\b/i, required: [/\bcaptura\b/i, /\bv[íi]deo\b/i] },
+  RU: { stale: /следует/i, required: [/скриншот/i, /видео/i] },
+}
+
+const singleInstantContracts = {
+  EN: { stale: /\b(?:end|scrub|playhead|pick|select)\b/i, required: [/\binstant\b/i] },
+  KO: { stale: /끝|이동|되돌|선택/, required: [/캡처 순간/] },
+  JA: { stale: /末尾|戻|移動|選択/, required: [/キャプチャ時点/] },
+  ZH: { stale: /末尾|移到|返回|选择/, required: [/捕获瞬间/] },
+  ES: { stale: /\bfinal\b|vuelve|selecci/i, required: [/\binstante\b/i] },
+  FR: { stale: /\bfin\b|revenez|s[ée]lection/i, required: [/\binstant\b/i] },
+  DE: { stale: /\bEnde\b|springen|ausw[äa]hl/i, required: [/Aufnahmemoment/i] },
+  PT: { stale: /\bfim\b|volte|selecion/i, required: [/\binstante\b/i] },
+  RU: { stale: /конец|конц|верн|выбр/i, required: [/момент/i] },
+}
 
 console.log('\nTUTORIAL COPY MATCHES VIDEO/STILL REALITY')
-const enTutorialClickBody = localeTutorialClickBody('EN')
 const htmlTutorialMatch = /<span\s+data-i18n="editor\.tutorialClickBody">([^<]+)<\/span>/.exec(editorHtml)
 const htmlTutorialClickBody = htmlTutorialMatch ? htmlTutorialMatch[1].trim() : ''
 check(
   'editor.html fallback tutorial click copy matches EN and drops tracking',
-  htmlTutorialClickBody.length > 0 &&
-    htmlTutorialClickBody === enTutorialClickBody &&
-    !/\bfollows\b/i.test(htmlTutorialClickBody) &&
-    /\bscreenshot\b/i.test(htmlTutorialClickBody) &&
-    /\bvideo\b/i.test(htmlTutorialClickBody),
+  htmlTutorialClickBody === localeEntry('EN', 'editor.tutorialClickBody') &&
+    copyHolds(htmlTutorialClickBody, tutorialClickContracts.EN),
   htmlTutorialClickBody || 'missing data-i18n="editor.tutorialClickBody" span in editor.html',
 )
-
-for (const { code, stale, still, video } of tutorialCopyContracts) {
-  const text = localeTutorialClickBody(code)
-  check(
-    `i18n ${code} tutorialClickBody distinguishes screenshot from video without tracking`,
-    text.length > 0 && !stale.test(text) && still.test(text) && video.test(text),
-    text || `missing editor.tutorialClickBody in ${code}`,
-  )
-}
-
-const singleInstantContracts = [
-  { code: 'EN', stale: /\b(?:end|scrub|playhead|pick|select)\b/i, instant: /\binstant\b/i },
-  { code: 'KO', stale: /끝|이동|되돌|선택/, instant: /캡처 순간/ },
-  { code: 'JA', stale: /末尾|戻|移動|選択/, instant: /キャプチャ時点/ },
-  { code: 'ZH', stale: /末尾|移到|返回|选择/, instant: /捕获瞬间/ },
-  { code: 'ES', stale: /\bfinal\b|vuelve|selecci/i, instant: /\binstante\b/i },
-  { code: 'FR', stale: /\bfin\b|revenez|s[ée]lection/i, instant: /\binstant\b/i },
-  { code: 'DE', stale: /\bEnde\b|springen|ausw[äa]hl/i, instant: /Aufnahmemoment/i },
-  { code: 'PT', stale: /\bfim\b|volte|selecion/i, instant: /\binstante\b/i },
-  { code: 'RU', stale: /конец|конц|верн|выбр/i, instant: /момент/i },
-]
+checkLocaleCopy(
+  'editor.tutorialClickBody',
+  'distinguishes screenshot from video without tracking',
+  tutorialClickContracts,
+)
 
 console.log('\nSINGLE-INSTANT COPY OFFERS NO SCRUB-TO-PICK')
-for (const { code, stale, instant } of singleInstantContracts) {
-  const text = localeEntry(code, 'editor.objectSingleInstant')
-  check(
-    `i18n ${code} objectSingleInstant states the capture instant without a scrub-to-pick gesture`,
-    text.length > 0 && !stale.test(text) && instant.test(text),
-    text || `missing editor.objectSingleInstant in ${code}`,
-  )
-}
+checkLocaleCopy(
+  'editor.objectSingleInstant',
+  'states the capture instant without a scrub-to-pick gesture',
+  singleInstantContracts,
+)
 
 console.log(failed === 0 ? '\nvideo-no-picking: OK' : `\nvideo-no-picking: ${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)

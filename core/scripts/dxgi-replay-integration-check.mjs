@@ -131,8 +131,7 @@ check(
     && nativeRequest.includes('rememberNativeReplayRequest(requestId, displayId)')
     && request.includes('if (native !== null) return native')
     && ipc.includes("| 'native-export-failed'")
-    && i18n.includes("case 'native-export-failed':")
-    && i18n.includes("return t('recorder.nativeExportFailed')"),
+    && i18n.includes("'native-export-failed': 'recorder.nativeExportFailed',"),
 )
 check(
   'native selection requires READY health and a bounded validated snapshot',
